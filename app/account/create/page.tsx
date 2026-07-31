@@ -44,11 +44,7 @@ export default function CreateAccount() {
   };
 
   const handleSkipSocial = () => {
-    setIsPageLoading(true);
-    setTimeout(() => {
-      setIsPageLoading(false);
-      setShowUsernameModal(true);
-    }, 1500);
+    setShowUsernameModal(true);
   };
 
   const handleCheckAvailability = () => {
@@ -122,252 +118,212 @@ export default function CreateAccount() {
                 Norest Mail
               </div>
 
-              {!showUsernameModal ? (
-                <motion.div
-                  initial={{ opacity: 0, x: -20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: 20 }}
-                  className="w-full flex flex-col items-center"
-                >
-                  {/* Heading */}
-                  <h1 className="mb-10 text-[28px] md:text-[32px] font-medium leading-[1.2] tracking-tight text-gray-900">
-                    One inbox for focused communication, team collaboration, and complete email visibility.
-                  </h1>
+              <AnimatePresence mode="wait">
+                {!showUsernameModal ? (
+                  <motion.div
+                    key="step-1"
+                    initial={{ opacity: 0, x: -20 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -20 }}
+                    transition={{ duration: 0.3 }}
+                    className="w-full flex flex-col items-center"
+                  >
+                    {/* Heading */}
+                    <h1 className="mb-10 text-[28px] md:text-[32px] font-medium leading-[1.2] tracking-tight text-gray-900">
+                      One inbox for focused communication, team collaboration, and complete email visibility.
+                    </h1>
 
-                  {/* Auth Buttons */}
-                  <div className="w-full flex flex-col gap-3">
-                    {/* Google */}
-                    <button
-                      onClick={handleGoogleClick}
-                      disabled={isLoadingGoogle}
-                      className="cursor-pointer flex w-full items-center justify-center gap-3 rounded-[14px] bg-[#09090b] px-4 py-4 text-[14px] font-medium text-white transition-all hover:bg-black/80 shadow-md disabled:opacity-80"
-                    >
-                      {isLoadingGoogle ? <IosSpinner className="w-[18px] h-[18px]" /> : <FaGoogle className="text-[16px]" />}
-                      {isLoadingGoogle ? "Working on it..." : "Continue with Google"}
-                    </button>
-
-                    {/* Social Row */}
-                    <div className="flex gap-3 w-full">
-                      <button className="cursor-pointer flex flex-1 items-center justify-center rounded-[14px] bg-[#f4f4f5] py-4 text-gray-700 hover:bg-gray-200 transition-colors shadow-sm">
-                        <FaGithub className="text-[18px]" />
-                      </button>
-                      <button className="cursor-pointer flex flex-1 items-center justify-center rounded-[14px] bg-[#f4f4f5] py-4 text-gray-700 hover:bg-gray-200 transition-colors shadow-sm">
-                        <FaApple className="text-[18px]" />
-                      </button>
-                      <button className="cursor-pointer flex flex-1 items-center justify-center rounded-[14px] bg-[#f4f4f5] py-4 text-gray-700 hover:bg-gray-200 transition-colors shadow-sm">
-                        <FaFacebook className="text-[18px]" />
-                      </button>
-                    </div>
-
-                    {/* Email */}
-                    <button className="cursor-pointer flex w-full items-center justify-center gap-3 rounded-[14px] bg-[#f4f4f5] px-4 py-4 text-[14px] font-semibold text-gray-800 transition-all hover:bg-gray-200 shadow-sm">
-                      <FaEnvelope className="text-[16px] text-gray-600" />
-                      Continue with email
-                    </button>
-
-                    {/* Divider */}
-                    <div className="flex items-center my-2">
-                      <div className="flex-1 border-t border-gray-200"></div>
-                      <span className="px-3 text-[13px] font-medium text-gray-400 uppercase tracking-wider">or</span>
-                      <div className="flex-1 border-t border-gray-200"></div>
-                    </div>
-
-                    {/* Skip Social */}
-                    <div className="relative flex items-center justify-center w-full">
+                    {/* Auth Buttons */}
+                    <div className="w-full flex flex-col gap-3">
                       <button
                         onClick={handleSkipSocial}
-                        className="cursor-pointer flex items-center justify-center rounded-[14px] bg-transparent px-4 py-2 text-[14px] font-medium text-gray-500 transition-all hover:text-gray-900 hover:bg-gray-50"
+                        className="cursor-pointer flex w-full items-center justify-center gap-3 rounded-[14px] bg-[#09090b] px-4 py-4 text-[15px] font-medium text-white transition-all hover:bg-black/80"
                       >
-                        Skip social login & create mail directly
+                        Create a new email address
                       </button>
+
                       <button
-                        className="cursor-pointer p-2 text-gray-400 hover:text-gray-700 focus:text-gray-700 transition-colors"
-                        onMouseEnter={() => setShowSkipInfo(true)}
-                        onMouseLeave={() => setShowSkipInfo(false)}
-                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowSkipInfo(!showSkipInfo); }}
+                        onClick={() => router.push('/account/create/custom-domain')}
+                        className="cursor-pointer flex w-full items-center justify-center gap-3 rounded-[14px] bg-white border-2 border-gray-200 px-4 py-4 text-[15px] font-medium text-gray-800 transition-all hover:bg-gray-50 hover:border-gray-300"
                       >
-                        <FaInfoCircle className="text-[14px]" />
+                        Use your own custom domain
                       </button>
-
-                      {/* Tooltip */}
-                      {showSkipInfo && (
-                        <div className="absolute bottom-full mb-2 w-[280px] bg-white text-gray-700 text-[13px] leading-relaxed p-4 shadow-xl border border-gray-200 z-50 rounded-none text-left">
-                          Linking a social account helps us and you to keep your account secure, allowing easy recovery if you ever get locked out.
-                        </div>
-                      )}
                     </div>
-                  </div>
 
-                  {/* Footer */}
-                  <p className="mt-12 text-[13px] text-gray-500 font-medium leading-relaxed">
-                    By continuing, you agree to our<br />
-                    <Link href="#" className="text-gray-900 underline underline-offset-2 hover:text-black">Terms of Service</Link> and <Link href="#" className="text-gray-900 underline underline-offset-2 hover:text-black">Privacy Policy.</Link>
-                  </p>
-                </motion.div>
-              ) : (
-                <motion.div
-                  initial={{ opacity: 0, x: 20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  className="w-full flex flex-col items-center"
-                >
-                  <h1 className="mb-2 text-[28px] md:text-[32px] font-medium leading-[1.2] tracking-tight text-gray-900">
-                    Secure your username
-                  </h1>
-                  <p className="mb-10 text-[14px] text-black font-medium leading-relaxed">
-                    Set up your primary Norest Mail address <br />for your first mailbox.
-                  </p>
+                    {/* Footer */}
+                    <p className="mt-12 text-[13px] text-gray-500 font-medium leading-relaxed">
+                      By continuing, you agree to our<br />
+                      <Link href="#" className="text-gray-900 underline underline-offset-2 hover:text-black">Terms of Service</Link> and <Link href="#" className="text-gray-900 underline underline-offset-2 hover:text-black">Privacy Policy.</Link>
+                    </p>
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="step-2"
+                    initial={{ opacity: 0, x: 20 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: 20 }}
+                    transition={{ duration: 0.3 }}
+                    className="w-full flex flex-col items-center"
+                  >
+                    <h1 className="mb-2 text-[28px] md:text-[32px] font-medium leading-[1.2] tracking-tight text-gray-900">
+                      Secure your username
+                    </h1>
+                    <p className="mb-10 text-[14px] text-black font-medium leading-relaxed">
+                      Set up your primary Norest Mail address <br />for your first mailbox.
+                    </p>
 
-                  <div className="w-full flex flex-col gap-5 text-left">
-                    {/* Username Input Row */}
-                    <div>
-                      <label className="block text-[13px] font-bold text-gray-900 mb-2">Username</label>
-                      <div className="flex w-full items-center bg-[#fff] border border-black/5 rounded-[14px] transition-colors h-[52px] focus-within:bg-[#fff]">
-                        <input
-                          type="text"
-                          placeholder="username"
-                          value={username}
-                          onChange={(e) => setUsername(e.target.value)}
-                          className="w-full h-full bg-transparent font-bold placeholder:font-medium px-4 text-[14px]  text-gray-900 outline-none placeholder:text-gray-400"
-                        />
-                        <div className="relative h-full shrink-0 flex items-center">
-                          <div className="h-6 w-[1px] bg-gray-300 mr-1"></div>
+                    <div className="w-full flex flex-col gap-5 text-left">
+                      {/* Username Input Row */}
+                      <div>
+                        <label className="block text-[13px] font-bold text-gray-900 mb-2">Username</label>
+                        <div className="flex w-full items-center bg-[#fff] border border-black/5 rounded-[14px] transition-colors h-[52px] focus-within:bg-[#fff]">
+                          <input
+                            type="text"
+                            placeholder="username"
+                            value={username}
+                            onChange={(e) => setUsername(e.target.value)}
+                            className="w-full h-full bg-transparent font-bold placeholder:font-medium px-4 text-[14px]  text-gray-900 outline-none placeholder:text-gray-400"
+                          />
+                          <div className="relative h-full shrink-0 flex items-center">
+                            <div className="h-6 w-[1px] bg-gray-300 mr-1"></div>
+                            <button
+                              type="button"
+                              onClick={() => setIsDomainOpen(!isDomainOpen)}
+                              className="cursor-pointer flex items-center gap-2 h-full px-4 text-[14px] font-bold text-black hover:text-gray-600 transition-colors outline-none"
+                            >
+                              {domain}
+                              <motion.svg animate={{ rotate: isDomainOpen ? 180 : 0 }} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9"></polyline></motion.svg>
+                            </button>
+
+                            <AnimatePresence>
+                              {isDomainOpen && (
+                                <motion.div
+                                  initial={{ opacity: 0, y: 5 }}
+                                  animate={{ opacity: 1, y: 0 }}
+                                  exit={{ opacity: 0, y: 5 }}
+                                  className="absolute right-0 top-[calc(100%+8px)] w-[160px] bg-white rounded-none shadow-[0_10px_40px_rgba(0,0,0,0.1)] border border-gray-100 overflow-hidden z-50 p-1.5"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => { setDomain("@norestmail.com"); setIsDomainOpen(false); }}
+                                    className={`cursor-pointer w-full text-left px-3 py-2.5 rounded-none text-[13px] font-semibold transition-colors ${domain === "@norestmail.com" ? "bg-gray-100 text-gray-900" : "text-gray-600 hover:bg-gray-50"}`}
+                                  >
+                                    @norestmail.com
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => { setDomain("@mail.norest.in"); setIsDomainOpen(false); }}
+                                    className={`cursor-pointer w-full text-left px-3 py-2.5 rounded-none text-[13px] font-semibold transition-colors ${domain === "@mail.norest.in" ? "bg-gray-100 text-gray-900" : "text-gray-600 hover:bg-gray-50"}`}
+                                  >
+                                    @mail.norest.in
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => { setDomain("@norest.in"); setIsDomainOpen(false); }}
+                                    className={`cursor-pointer w-full text-left px-3 py-2.5 rounded-none text-[13px] font-semibold transition-colors ${domain === "@norest.in" ? "bg-gray-100 text-gray-900" : "text-gray-600 hover:bg-gray-50"}`}
+                                  >
+                                    @norest.in
+                                  </button>
+                                </motion.div>
+                              )}
+                            </AnimatePresence>
+                          </div>
+                        </div>
+                        {availabilityMessage && (
+                          <p className={`text-[13px] font-semibold mt-2.5 ${availabilityMessage.includes('available') ? 'text-emerald-600' : 'text-red-500'}`}>
+                            {availabilityMessage}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Password Field */}
+                      <div>
+                        <label className="block text-[13px] font-bold text-gray-900 mb-2">Password</label>
+                        <div className="relative flex items-center w-full">
+                          <input
+                            type={showPassword ? "text" : "password"}
+                            placeholder="Enter a strong password"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            className="w-full h-[52px] bg-[#fff] border border-black/5 rounded-[14px] px-4 pr-12 text-[14px] font-medium text-gray-900 outline-none focus:bg-[#fff] transition-colors placeholder:text-gray-400"
+                          />
                           <button
                             type="button"
-                            onClick={() => setIsDomainOpen(!isDomainOpen)}
-                            className="cursor-pointer flex items-center gap-2 h-full px-4 text-[14px] font-bold text-black hover:text-gray-600 transition-colors outline-none"
+                            onClick={() => setShowPassword(!showPassword)}
+                            className="absolute right-4 cursor-pointer text-black hover:opacity-70 transition-opacity"
                           >
-                            {domain}
-                            <motion.svg animate={{ rotate: isDomainOpen ? 180 : 0 }} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9"></polyline></motion.svg>
+                            {showPassword ? <FaEyeSlash className="text-[18px]" /> : <FaEye className="text-[18px]" />}
                           </button>
-
-                          <AnimatePresence>
-                            {isDomainOpen && (
-                              <motion.div
-                                initial={{ opacity: 0, y: 5 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0, y: 5 }}
-                                className="absolute right-0 top-[calc(100%+8px)] w-[160px] bg-white rounded-none shadow-[0_10px_40px_rgba(0,0,0,0.1)] border border-gray-100 overflow-hidden z-50 p-1.5"
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() => { setDomain("@norestmail.com"); setIsDomainOpen(false); }}
-                                  className={`cursor-pointer w-full text-left px-3 py-2.5 rounded-none text-[13px] font-semibold transition-colors ${domain === "@norestmail.com" ? "bg-gray-100 text-gray-900" : "text-gray-600 hover:bg-gray-50"}`}
-                                >
-                                  @norestmail.com
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => { setDomain("@mail.norest.in"); setIsDomainOpen(false); }}
-                                  className={`cursor-pointer w-full text-left px-3 py-2.5 rounded-none text-[13px] font-semibold transition-colors ${domain === "@mail.norest.in" ? "bg-gray-100 text-gray-900" : "text-gray-600 hover:bg-gray-50"}`}
-                                >
-                                  @mail.norest.in
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => { setDomain("@norest.in"); setIsDomainOpen(false); }}
-                                  className={`cursor-pointer w-full text-left px-3 py-2.5 rounded-none text-[13px] font-semibold transition-colors ${domain === "@norest.in" ? "bg-gray-100 text-gray-900" : "text-gray-600 hover:bg-gray-50"}`}
-                                >
-                                  @norest.in
-                                </button>
-                              </motion.div>
-                            )}
-                          </AnimatePresence>
                         </div>
                       </div>
-                      {availabilityMessage && (
-                        <p className={`text-[13px] font-semibold mt-2.5 ${availabilityMessage.includes('available') ? 'text-emerald-600' : 'text-red-500'}`}>
-                          {availabilityMessage}
-                        </p>
-                      )}
-                    </div>
 
-                    {/* Password Field */}
-                    <div>
-                      <label className="block text-[13px] font-bold text-gray-900 mb-2">Password</label>
-                      <div className="relative flex items-center w-full">
-                        <input
-                          type={showPassword ? "text" : "password"}
-                          placeholder="Enter a strong password"
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          className="w-full h-[52px] bg-[#fff] border border-black/5 rounded-[14px] px-4 pr-12 text-[14px] font-medium text-gray-900 outline-none focus:bg-[#fff] transition-colors placeholder:text-gray-400"
-                        />
+                      {/* Invite Pin Code Field */}
+                      <AnimatePresence>
+                        {domain === "@norest.in" && (
+                          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+                            <label className="block text-[13px] font-bold text-gray-900 mb-2 mt-2">Invite Code</label>
+                            <div className="flex justify-between gap-1.5 sm:gap-2">
+                              {Array.from({ length: 8 }).map((_, i) => (
+                                <input
+                                  key={i}
+                                  ref={(el) => {
+                                    pinInputRefs.current[i] = el;
+                                  }}
+                                  type="text"
+                                  maxLength={1}
+                                  value={pinCode[i] || ""}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    const newPin = pinCode.split("");
+                                    newPin[i] = val;
+                                    setPinCode(newPin.join(""));
+                                    if (val && i < 7) {
+                                      pinInputRefs.current[i + 1]?.focus();
+                                    }
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Backspace" && !pinCode[i] && i > 0) {
+                                      pinInputRefs.current[i - 1]?.focus();
+                                    }
+                                  }}
+                                  onPaste={(e) => {
+                                    e.preventDefault();
+                                    const pasted = e.clipboardData.getData("text").slice(0, 8);
+                                    setPinCode(pasted);
+                                    pinInputRefs.current[Math.max(0, Math.min(pasted.length - 1, 7))]?.focus();
+                                  }}
+                                  className="flex-1 w-full h-[52px] bg-transparent border-b-2 border-gray-300 text-center text-[20px] font-bold text-gray-900 outline-none focus:border-black transition-all rounded-none"
+                                />
+                              ))}
+                            </div>
+                            <p className="text-[12px] text-gray-500 font-medium mt-2 leading-tight">
+                              Note: The <span className="text-black font-semibold">@norest.in</span> domain is invite-only and requires an 8-character code.
+                            </p>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+
+                      {/* Buttons */}
+                      <div className="flex flex-col gap-3 mt-6 relative z-[60]">
                         <button
-                          type="button"
-                          onClick={() => setShowPassword(!showPassword)}
-                          className="absolute right-4 cursor-pointer text-black hover:opacity-70 transition-opacity"
+                          onClick={selectedPlan ? handleFinalContinue : handleCheckAvailability}
+                          disabled={isChecking || !username || !password || (domain === "@norest.in" && pinCode.length !== 8) || (showPlans && !selectedPlan)}
+                          className="cursor-pointer w-full h-[52px] bg-[#09090b] text-white font-semibold text-[15px] hover:bg-black transition-all rounded-[14px] flex justify-center items-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed"
                         >
-                          {showPassword ? <FaEyeSlash className="text-[18px]" /> : <FaEye className="text-[18px]" />}
+                          {isChecking ? <IosSpinner className="w-[18px] h-[18px] text-white" /> : null}
+                          {isChecking ? "Checking availability..." : selectedPlan ? `Continue with ${selectedPlan}` : showPlans ? "Select a Plan to Continue" : "Continue & Select Plan"}
+                        </button>
+                        <button
+                          onClick={() => router.push("/account/create/custom-domain/config")}
+                          className="cursor-pointer w-full h-[52px] bg-[#f4f4f5] text-gray-800 font-semibold text-[15px] hover:bg-[#e4e4e7] transition-all rounded-[14px]"
+                        >
+                          Connect custom domain
                         </button>
                       </div>
                     </div>
-
-                    {/* Invite Pin Code Field */}
-                    <AnimatePresence>
-                      {domain === "@norest.in" && (
-                        <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
-                          <label className="block text-[13px] font-bold text-gray-900 mb-2 mt-2">Invite Code</label>
-                          <div className="flex justify-between gap-1.5 sm:gap-2">
-                            {Array.from({ length: 8 }).map((_, i) => (
-                              <input
-                                key={i}
-                                ref={(el) => {
-                                  pinInputRefs.current[i] = el;
-                                }}
-                                type="text"
-                                maxLength={1}
-                                value={pinCode[i] || ""}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  const newPin = pinCode.split("");
-                                  newPin[i] = val;
-                                  setPinCode(newPin.join(""));
-                                  if (val && i < 7) {
-                                    pinInputRefs.current[i + 1]?.focus();
-                                  }
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Backspace" && !pinCode[i] && i > 0) {
-                                    pinInputRefs.current[i - 1]?.focus();
-                                  }
-                                }}
-                                onPaste={(e) => {
-                                  e.preventDefault();
-                                  const pasted = e.clipboardData.getData("text").slice(0, 8);
-                                  setPinCode(pasted);
-                                  pinInputRefs.current[Math.max(0, Math.min(pasted.length - 1, 7))]?.focus();
-                                }}
-                                className="flex-1 w-full h-[52px] bg-transparent border-b-2 border-gray-300 text-center text-[20px] font-bold text-gray-900 outline-none focus:border-black transition-all rounded-none"
-                              />
-                            ))}
-                          </div>
-                          <p className="text-[12px] text-gray-500 font-medium mt-2 leading-tight">
-                            Note: The <span className="text-black font-semibold">@norest.in</span> domain is invite-only and requires an 8-character code.
-                          </p>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-
-                    {/* Buttons */}
-                    <div className="flex flex-col gap-3 mt-6 relative z-[60]">
-                      <button
-                        onClick={selectedPlan ? handleFinalContinue : handleCheckAvailability}
-                        disabled={isChecking || !username || !password || (domain === "@norest.in" && pinCode.length !== 8) || (showPlans && !selectedPlan)}
-                        className="cursor-pointer w-full h-[52px] bg-[#09090b] text-white font-semibold text-[15px] hover:bg-black transition-all rounded-[14px] flex justify-center items-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed"
-                      >
-                        {isChecking ? <IosSpinner className="w-[18px] h-[18px] text-white" /> : null}
-                        {isChecking ? "Checking availability..." : selectedPlan ? `Continue with ${selectedPlan}` : showPlans ? "Select a Plan to Continue" : "Continue & Select Plan"}
-                      </button>
-                      <button
-                        onClick={() => router.push("/account/create/custom-domain/config")}
-                        className="cursor-pointer w-full h-[52px] bg-[#f4f4f5] text-gray-800 font-semibold text-[15px] hover:bg-[#e4e4e7] transition-all rounded-[14px]"
-                      >
-                        Connect custom domain
-                      </button>
-                    </div>
-                  </div>
-                </motion.div>
-              )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
             </motion.div>
           </div>
