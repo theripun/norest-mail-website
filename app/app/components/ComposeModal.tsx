@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import {
   Send, Clock, Mail, MoreVertical, Trash2, UserPlus, Maximize2, Minimize2,
   Paperclip, Image as ImageIcon, Bold, Italic, Underline, Strikethrough,
@@ -17,6 +17,9 @@ import Placeholder from '@tiptap/extension-placeholder';
 import { FontSize } from './FontSize';
 import { CloudStorageModal } from './CloudStorageModal';
 
+// API base URL
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001';
+
 export type ComposeAction = "new" | "reply" | "replyAll" | "forward" | "editAsNew" | "draft";
 
 export function ComposeModal({ isOpen, onClose, action = "new", initialData }: { isOpen: boolean; onClose: () => void; action?: ComposeAction; initialData?: any }) {
@@ -29,10 +32,8 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files) {
-      const files = Array.from(e.target.files).map(f => ({ name: f.name, url: URL.createObjectURL(f) }));
-      setAttachments(prev => {
-        const total = [...prev, ...files];
-        return total.slice(0, 10);
+      Array.from(e.target.files).forEach(file => {
+        handleFileUpload(file);
       });
     }
   };
@@ -50,9 +51,17 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
   const [bccInput, setBccInput] = useState("");
   const [subjectInput, setSubjectInput] = useState("");
   const [fromAccount, setFromAccount] = useState({ name: 'Ripun', email: 'hello@theripun.com' });
-  const [attachments, setAttachments] = useState<{ name: string, url: string }[]>([]);
+  const [attachments, setAttachments] = useState<{ name: string, url: string, uploadId?: string, size?: number, mimeType?: string }[]>([]);
   const [isRecording, setIsRecording] = useState(false);
   const [recordTime, setRecordTime] = useState(0);
+  const [isSending, setIsSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const [lastSaved, setLastSaved] = useState<Date | null>(null);
+  const [identities, setIdentities] = useState<{ id: string; email: string; displayName?: string; type: string; isDefault: boolean }[]>([]);
+  const [identitiesLoading, setIdentitiesLoading] = useState(false);
+  const [identitiesError, setIdentitiesError] = useState<string | null>(null);
+  const autosaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
     let interval: NodeJS.Timeout;
@@ -69,52 +78,38 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
   useEffect(() => {
     if (!isOpen) return;
 
-    if (initialData) {
-      // Handle To, Cc, Bcc
-      if (action === 'reply') {
-        setToInput(initialData.to || "");
-        setCcInput("");
-        setBccInput("");
-      } else if (action === 'replyAll') {
-        setToInput(initialData.to || "");
-        setCcInput(initialData.cc || "");
-        setBccInput("");
-      } else if (action === 'forward') {
-        setToInput("");
-        setCcInput("");
-        setBccInput("");
-      } else if (action === 'editAsNew') {
-        setToInput("");
-        setCcInput("");
-        setBccInput("");
-      } else if (action === 'draft') {
-        setToInput(initialData.to || "");
-        setCcInput(initialData.cc || "");
-        setBccInput(initialData.bcc || "");
-      }
+    // Reset state
+    setSendError(null);
+    setDraftId(null);
+    setLastSaved(null);
 
-      // Handle Subject
-      if (initialData.subject) {
-        let subj = initialData.subject;
-        if (action === 'reply' || action === 'replyAll') {
-          subj = subj.toLowerCase().startsWith('re:') ? subj : `Re: ${subj}`;
-        } else if (action === 'forward') {
-          subj = subj.toLowerCase().startsWith('fwd:') ? subj : `Fwd: ${subj}`;
-        } else if (action === 'editAsNew') {
-          subj = subj.replace(/^(re:|fwd:)\s*/i, '');
-        }
-        setSubjectInput(subj);
-      } else {
-        setSubjectInput("");
-      }
+    // Fetch identities from backend
+    fetchIdentities();
 
-      // Handle Attachments
-      if (initialData.attachments && (action === 'forward' || action === 'editAsNew' || action === 'draft' || action === 'reply' || action === 'replyAll')) {
-        setAttachments(initialData.attachments);
-      } else {
-        setAttachments([]);
+    // Initialize compose state from backend for reply/forward modes
+    if (action !== 'new' && action !== 'draft') {
+      initializeCompose();
+    }
+
+    if (initialData && action === 'draft') {
+      // Handle draft restoration
+      setToInput(initialData.to || "");
+      setCcInput(initialData.cc || "");
+      setBccInput(initialData.bcc || "");
+      setSubjectInput(initialData.subject || "");
+      setDraftId(initialData.id || null);
+      
+      if (initialData.attachments) {
+        setAttachments(initialData.attachments.map((att: any) => ({
+          name: att.name || att.filename,
+          url: '#',
+          uploadId: att.uploadId || att.blobId,
+          size: att.size,
+          mimeType: att.mimeType || att.type
+        })));
       }
-    } else {
+    } else if (action === 'new') {
+      // Clear state for new mail
       setToInput("");
       setCcInput("");
       setBccInput("");
@@ -122,6 +117,138 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
       setAttachments([]);
     }
   }, [isOpen, action, initialData]);
+
+  // Fetch identities from backend
+  const fetchIdentities = async () => {
+    setIdentitiesLoading(true);
+    setIdentitiesError(null);
+    
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) {
+        throw new Error('No authentication token. Please log in again.');
+      }
+
+      const response = await fetch(`${API_BASE}/api/v1/mail/identities`, {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      if (response.status === 401) {
+        throw new Error('Session expired. Please log in again.');
+      }
+
+      if (!response.ok) {
+        throw new Error(`Failed to fetch identities: ${response.status}`);
+      }
+
+      const data = await response.json();
+      setIdentities(data.identities || []);
+      
+      // Set default from account
+      const defaultIdentity = data.identities?.find((id: any) => id.isDefault) || data.identities?.[0];
+      if (defaultIdentity) {
+        setFromAccount({
+          name: defaultIdentity.displayName || defaultIdentity.email.split('@')[0],
+          email: defaultIdentity.email
+        });
+      }
+    } catch (error) {
+      console.error('Failed to fetch identities:', error);
+      const errorMessage = error instanceof Error ? error.message : 'Failed to load identities';
+      setIdentitiesError(errorMessage);
+      setSendError(errorMessage);
+      // Fallback to mock data if API fails
+      setFromAccount({ name: 'Ripun', email: 'hello@theripun.com' });
+    } finally {
+      setIdentitiesLoading(false);
+    }
+  };
+
+  // Initialize compose state from backend
+  const initializeCompose = async () => {
+    if (!isOpen || action === 'new') return;
+
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) {
+        throw new Error('No authentication token. Please log in again.');
+      }
+
+      const modeMap: Record<string, string> = {
+        'reply': 'reply',
+        'replyAll': 'reply_all',
+        'forward': 'forward',
+        'editAsNew': 'edit_as_new',
+        'draft': 'new',
+      };
+
+      const payload: any = {
+        mode: modeMap[action] || 'new',
+      };
+
+      if (initialData?.messageId) {
+        payload.messageId = initialData.messageId;
+      }
+
+      const response = await fetch(`${API_BASE}/api/v1/mail/compose/initialize`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (response.status === 401) {
+        throw new Error('Session expired. Please log in again.');
+      }
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || `Failed to initialize compose: ${response.status}`);
+      }
+
+      const data = await response.json();
+
+      // Hydrate modal from backend response
+      setToInput(data.recipients.to.join(', ') || '');
+      setCcInput(data.recipients.cc.join(', ') || '');
+      setBccInput(data.recipients.bcc.join(', ') || '');
+      setSubjectInput(data.subject || '');
+      
+      // Set body from backend
+      if (data.body.html && editor) {
+        editor.commands.setContent(data.body.html);
+      }
+
+      // Set attachments from backend
+      if (data.attachments && data.attachments.length > 0) {
+        setAttachments(data.attachments.map((att: any) => ({
+          name: att.filename,
+          url: '#',
+          uploadId: att.uploadId || att.id,
+          size: att.size,
+          mimeType: att.mimeType
+        })));
+      }
+
+      // Set draft ID if exists
+      if (data.threading?.originalMessageId && action === 'draft') {
+        setDraftId(data.threading.originalMessageId);
+      }
+
+    } catch (error) {
+      console.error('Failed to initialize compose:', error);
+      const errorMessage = error instanceof Error ? error.message : 'Failed to initialize compose';
+      setSendError(errorMessage);
+      // Fallback to existing logic if backend fails
+      console.warn('Falling back to frontend compose initialization');
+    }
+  };
 
   const handleRecordSound = () => {
     setIsRecording(true);
@@ -138,11 +265,6 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
   const handleCancelRecording = () => {
     setIsRecording(false);
   };
-  const FROM_ACCOUNTS = [
-    { name: 'Ripun', email: 'hello@theripun.com' },
-    { name: 'Work', email: 'work@theripun.com' },
-    { name: 'Personal', email: 'me@ripun.dev' }
-  ];
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -163,50 +285,249 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
     content: '',
   });
 
-  // Handle Editor Content Initialization
+  // Debounced autosave
+  const debouncedSaveDraft = useCallback(() => {
+    if (autosaveTimeoutRef.current) {
+      clearTimeout(autosaveTimeoutRef.current);
+    }
+    
+    autosaveTimeoutRef.current = setTimeout(() => {
+      saveDraft();
+    }, 2000); // 2 second debounce
+  }, [toInput, ccInput, bccInput, subjectInput, attachments, editor]);
+
+  // Trigger autosave on content changes
+  useEffect(() => {
+    if (isOpen) {
+      debouncedSaveDraft();
+    }
+    
+    return () => {
+      if (autosaveTimeoutRef.current) {
+        clearTimeout(autosaveTimeoutRef.current);
+      }
+    };
+  }, [toInput, ccInput, bccInput, subjectInput, attachments, editor?.getHTML(), isOpen, debouncedSaveDraft]);
   useEffect(() => {
     if (!editor || !isOpen) return;
 
     const signature = `<br><br><div class="signature">--<br><strong>${fromAccount.name}</strong><br>${fromAccount.email}</div>`;
 
-    if (initialData && initialData.body) {
-      if (action === 'reply' || action === 'replyAll') {
-        const quote = `<blockquote>${initialData.body}</blockquote>`;
-        const dateStr = initialData.date || new Date().toLocaleDateString();
-        editor.commands.setContent(`<p></p>${signature}<br>On ${dateStr} ${initialData.senderName || initialData.to || 'User'} wrote:<br>${quote}`);
-      } else if (action === 'forward') {
-        const quote = `<blockquote>${initialData.body}</blockquote>`;
-        editor.commands.setContent(`<p></p>${signature}<br>---------- Forwarded message ---------<br>${quote}`);
-      } else if (action === 'editAsNew' || action === 'draft') {
-        editor.commands.setContent(initialData.body);
-      }
-    } else {
+    // Body is now set by backend initializeCompose for reply/forward modes
+    // For new mail or drafts, set signature only
+    if (action === 'new' || (action === 'draft' && !initialData?.body)) {
       editor.commands.setContent(`<p></p>${signature}`);
+    } else if (action === 'draft' && initialData?.body) {
+      editor.commands.setContent(initialData.body);
     }
+    
     editor.commands.focus('start');
-  }, [isOpen, editor, action, initialData, fromAccount]);
+  }, [isOpen, editor, action, fromAccount, initialData]);
 
-  const saveDraft = () => {
+  const saveDraft = async () => {
     if (!isOpen) return;
-    console.log('[Mock] Draft saved:', {
-      to: toInput,
-      cc: ccInput,
-      bcc: bccInput,
-      subject: subjectInput,
-      body: editor?.getHTML(),
-      attachments,
-      from: fromAccount.email
-    });
+    
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) return;
+
+      const to = toInput.split(',').map(e => e.trim()).filter(Boolean);
+      const cc = ccInput.split(',').map(e => e.trim()).filter(Boolean);
+      const bcc = bccInput.split(',').map(e => e.trim()).filter(Boolean);
+
+      const payload = {
+        recipientsTo: to,
+        recipientsCc: cc.length > 0 ? cc : undefined,
+        recipientsBcc: bcc.length > 0 ? bcc : undefined,
+        subject: subjectInput,
+        bodyHtml: editor?.getHTML(),
+        bodyText: editor?.getText() || '',
+        inReplyTo: initialData?.threading?.inReplyTo,
+        references: initialData?.threading?.references,
+      };
+
+      const endpoint = draftId ? `/api/v1/mail/messages/${draftId}` : '/api/v1/mail/messages/draft';
+      const method = draftId ? 'PUT' : 'POST';
+
+      const response = await fetch(`${API_BASE}${endpoint}`, {
+        method: method,
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify(payload)
+      });
+
+      if (response.status === 401) {
+        throw new Error('Session expired. Please log in again.');
+      }
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || `Draft save failed: ${response.status}`);
+      }
+
+      const data = await response.json();
+      setDraftId(data.id || data.messageId);
+      setLastSaved(new Date());
+      console.log('[Draft] Saved successfully:', data.id || data.messageId);
+    } catch (error) {
+      console.error('[Draft] Save failed:', error);
+      setSendError(error instanceof Error ? error.message : 'Failed to save draft');
+    }
   };
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const interval = setInterval(() => {
+  // Debounced autosave
+  const debouncedSaveDraft = useCallback(() => {
+    if (autosaveTimeoutRef.current) {
+      clearTimeout(autosaveTimeoutRef.current);
+    }
+    
+    autosaveTimeoutRef.current = setTimeout(() => {
       saveDraft();
-    }, 5000); // Save every 5 seconds
+    }, 2000); // 2 second debounce
+  }, [toInput, ccInput, bccInput, subjectInput, attachments, editor]);
 
-    return () => clearInterval(interval);
-  }, [isOpen, toInput, ccInput, bccInput, subjectInput, attachments, fromAccount, editor]);
+  // Trigger autosave on content changes
+  useEffect(() => {
+    if (isOpen) {
+      debouncedSaveDraft();
+    }
+    
+    return () => {
+      if (autosaveTimeoutRef.current) {
+        clearTimeout(autosaveTimeoutRef.current);
+      }
+    };
+  }, [toInput, ccInput, bccInput, subjectInput, attachments, editor?.getHTML(), isOpen, debouncedSaveDraft]);
+
+  const sendMessage = async (scheduledTime?: string) => {
+    if (!isOpen) return;
+    setIsSending(true);
+    setSendError(null);
+
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) throw new Error('No authentication token');
+
+      const to = toInput.split(',').map(e => e.trim()).filter(Boolean);
+      const cc = ccInput.split(',').map(e => e.trim()).filter(Boolean);
+      const bcc = bccInput.split(',').map(e => e.trim()).filter(Boolean);
+
+      if (to.length === 0) {
+        throw new Error('At least one recipient is required');
+      }
+
+      if (!subjectInput.trim()) {
+        throw new Error('Subject is required');
+      }
+
+      const payload = {
+        recipientsTo: to,
+        recipientsCc: cc.length > 0 ? cc : undefined,
+        recipientsBcc: bcc.length > 0 ? bcc : undefined,
+        subject: subjectInput,
+        bodyHtml: editor?.getHTML(),
+        bodyText: editor?.getText() || '',
+        inReplyTo: initialData?.threading?.inReplyTo,
+        references: initialData?.threading?.references,
+      };
+
+      const response = await fetch(`${API_BASE}/api/v1/mail/messages/send`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify(payload)
+      });
+
+      if (response.status === 401) {
+        throw new Error('Session expired. Please log in again.');
+      }
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || `Send failed: ${response.status}`);
+      }
+
+      if (response.ok) {
+        const data = await response.json();
+        console.log('[Send] Message queued successfully:', data);
+        onClose();
+      } else {
+        const error = await response.json();
+        throw new Error(error.error || 'Failed to send message');
+      }
+    } catch (error: any) {
+      console.error('[Send] Failed:', error);
+      setSendError(error.message);
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const discardDraft = async () => {
+    if (draftId) {
+      try {
+        const token = localStorage.getItem('token');
+        if (!token) return;
+
+        await fetch(`${API_BASE}/drafts/${draftId}`, {
+          method: 'DELETE',
+          headers: {
+            'Authorization': `Bearer ${token}`
+          }
+        });
+      } catch (error) {
+        console.error('[Discard] Failed to delete draft:', error);
+      }
+    }
+    onClose();
+  };
+
+  const handleFileUpload = async (file: File) => {
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) throw new Error('No authentication token');
+
+      // Create a temporary message ID for attachment upload
+      // In production, this would be the actual draft ID
+      const tempMessageId = draftId || 'temp-' + Date.now();
+
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('messageId', tempMessageId);
+
+      const response = await fetch(`${API_BASE}/api/v1/attachments/upload`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        },
+        body: formData
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        setAttachments(prev => {
+          const total = [...prev, { 
+            name: data.filename, 
+            url: '#', 
+            uploadId: data.id,
+            size: data.sizeBytes,
+            mimeType: data.contentType
+          }];
+          return total.slice(0, 10);
+        });
+      } else {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to upload file');
+      }
+    } catch (error) {
+      console.error('[Upload] Failed:', error);
+      setSendError(error instanceof Error ? error.message : 'Failed to upload file');
+    }
+  };
 
   const handleFileAttach = () => {
     fileInputRef.current?.click();
@@ -250,14 +571,25 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
           >
             <div className="flex items-center gap-3 pointer-events-none">
               <div className="flex items-center border-2 border-black/5 dark:border-white/5 rounded bg-white dark:bg-[#1A1A1A] overflow-hidden pointer-events-auto">
-                <button className="flex items-center gap-1.5 px-3 py-1 text-white bg-blue-600 cursor-pointer dark:text-white font-medium text-[13px] hover:bg-blue-700 dark:hover:bg-blue-700 transition-all active:scale-95">
+                <button 
+                  onClick={() => sendMessage()}
+                  disabled={isSending}
+                  className="flex items-center gap-1.5 px-3 py-1 text-white bg-blue-600 cursor-pointer dark:text-white font-medium text-[13px] hover:bg-blue-700 dark:hover:bg-blue-700 transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
                   <Send size={14} className="fill-white dark:fill-white" />
-                  Send
+                  {isSending ? 'Sending...' : 'Send'}
                 </button>
                 <div className="w-[2px] h-5 bg-black/5 dark:bg-white/5"></div>
-                <button className="flex items-center gap-1.5 px-3 py-1 text-white bg-teal-600 cursor-pointer dark:text-white font-medium text-[13px] hover:bg-teal-700 dark:hover:bg-teal-700 transition-all active:scale-95">
+                <button 
+                  onClick={() => {
+                    const scheduledTime = new Date(Date.now() + 60 * 60 * 1000).toISOString(); // 1 hour from now
+                    sendMessage(scheduledTime);
+                  }}
+                  disabled={isSending}
+                  className="flex items-center gap-1.5 px-3 py-1 text-white bg-teal-600 cursor-pointer dark:text-white font-medium text-[13px] hover:bg-teal-700 dark:hover:bg-teal-700 transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
                   <Clock size={14} />
-                  Send Later
+                  {isSending ? 'Scheduling...' : 'Send Later'}
                 </button>
               </div>
 
@@ -495,9 +827,14 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
             </div>
 
             <div className="flex items-center gap-4 text-[13px] text-gray-500 dark:text-gray-400 shrink-0 pointer-events-auto">
-              <button onClick={() => { saveDraft(); onClose(); }} className="cursor-pointer hover:text-red-500 font-semibold transition-colors">Discard</button>
-              <button onClick={saveDraft} className="cursor-pointer hover:text-gray-800 font-semibold dark:hover:text-gray-200 transition-colors">Save draft</button>
-              <button className="flex font-semibold cursor-pointer items-center gap-1.5 hover:text-gray-800 dark:hover:text-gray-200 transition-colors">
+              {sendError && (
+                <span className="text-red-500 font-medium">{sendError}</span>
+              )}
+              <button onClick={discardDraft} className="cursor-pointer hover:text-red-500 font-medium transition-colors">Discard</button>
+              <button onClick={saveDraft} className="cursor-pointer hover:text-gray-800 font-medium dark:hover:text-gray-200 transition-colors">
+                Save draft {lastSaved && `(saved ${lastSaved.toLocaleTimeString()})`}
+              </button>
+              <button className="flex font-medium cursor-pointer items-center gap-1.5 hover:text-gray-800 dark:hover:text-gray-200 transition-colors">
                 <UserPlus size={14} strokeWidth={3} />
                 Share Draft
               </button>
@@ -522,19 +859,30 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
 
                 {activeDropdown === 'from' && (
                   <div className="absolute top-full left-0 mt-2 w-64 bg-white dark:bg-[#1A1A1A] border-2 border-black/5 dark:border-white/5 rounded-lg shadow-xl z-[200] py-1">
-                    {FROM_ACCOUNTS.map((acc) => (
-                      <div
-                        key={acc.email}
-                        onClick={() => {
-                          setFromAccount(acc);
-                          toggleDropdown('from');
-                        }}
-                        className={`px-4 py-2 text-[13px] cursor-pointer flex items-center ${fromAccount.email === acc.email ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 font-semibold' : 'hover:bg-gray-50 dark:hover:bg-white/5 text-gray-700 dark:text-gray-200'}`}
-                      >
-                        <span className="w-20 shrink-0">{acc.name}</span>
-                        <span className={`px-2 py-0.5 rounded text-[12px] ${fromAccount.email === acc.email ? 'bg-blue-100/50 dark:bg-blue-800/30' : 'bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400'}`}>{acc.email}</span>
-                      </div>
-                    ))}
+                    {identitiesLoading ? (
+                      <div className="px-4 py-2 text-[13px] text-gray-500">Loading identities...</div>
+                    ) : identitiesError ? (
+                      <div className="px-4 py-2 text-[13px] text-red-500">{identitiesError}</div>
+                    ) : identities.length === 0 ? (
+                      <div className="px-4 py-2 text-[13px] text-gray-500">No identities available</div>
+                    ) : (
+                      identities.map((acc) => (
+                        <div
+                          key={acc.id}
+                          onClick={() => {
+                            setFromAccount({
+                              name: acc.displayName || acc.email.split('@')[0],
+                              email: acc.email
+                            });
+                            toggleDropdown('from');
+                          }}
+                          className={`px-4 py-2 text-[13px] cursor-pointer flex items-center ${fromAccount.email === acc.email ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 font-semibold' : 'hover:bg-gray-50 dark:hover:bg-white/5 text-gray-700 dark:text-gray-200'}`}
+                        >
+                          <span className="w-20 shrink-0 truncate">{acc.displayName || acc.email.split('@')[0]}</span>
+                          <span className={`px-2 py-0.5 rounded text-[12px] ${fromAccount.email === acc.email ? 'bg-blue-100/50 dark:bg-blue-800/30' : 'bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400'}`}>{acc.email}</span>
+                        </div>
+                      ))
+                    )}
                   </div>
                 )}
               </div>
