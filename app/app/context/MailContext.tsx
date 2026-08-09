@@ -2,6 +2,8 @@
 
 import React, { createContext, useContext, useState, useMemo, useEffect } from 'react';
 import { FOLDERS, CATEGORIES, MOCK_EMAILS, MOCK_SCHEDULED, MOCK_ARCHIVE, MOCK_NEWSLETTERS, MOCK_NOTIFICATIONS } from '../data/mockData';
+import { fetchFolders, Folder as ApiFolder } from '@/lib/mail_api';
+import { getAccessToken } from '@/lib/token_manager';
 
 export interface MailFolder {
   id: string;
@@ -65,7 +67,50 @@ type MailContextType = {
 
 const MailContext = createContext<MailContextType | undefined>(undefined);
 
-// Convert mock folder data to MailFolder format
+// Define folder priority order for proper display
+const folderPriority: Record<string, number> = {
+  'inbox': 0,
+  'drafts': 1,
+  'sent': 2,
+  'archive': 3,
+  'spam': 4,
+  'trash': 5,
+};
+
+// Convert API folder data to MailFolder format
+const convertApiFolderToMailFolder = (apiFolder: ApiFolder): MailFolder => {
+  // Map API folder types to icon keys
+  const iconMapping: Record<string, string> = {
+    'inbox': 'inbox',
+    'drafts': 'drafts',
+    'sent': 'sent',
+    'trash': 'trash',
+    'spam': 'spam',
+    'archive': 'archive',
+  };
+
+  const folderType = apiFolder.type.toLowerCase();
+  
+  return {
+    id: apiFolder.id,
+    key: folderType,
+    name: apiFolder.name,
+    icon: iconMapping[folderType] || 'folder',
+    category: 'system' as const,
+    order: folderPriority[folderType] ?? 999, // Use priority or put unknown folders at end
+    unreadCount: apiFolder.unreadCount,
+    totalCount: apiFolder.messageCount,
+    color: null,
+    parentId: apiFolder.parentId,
+    children: [],
+    canRename: false,
+    canDelete: false,
+    canMove: false,
+    canCreateChildren: false,
+  };
+};
+
+// Convert mock folder data to MailFolder format (fallback)
 const mockFolders: MailFolder[] = FOLDERS.map((folder, index) => ({
   id: `folder-${index}`,
   key: folder.name.toLowerCase(),
@@ -112,7 +157,7 @@ const mockLabels: Label[] = CATEGORIES.map((cat, index) => ({
 }));
 
 export function MailProvider({ children }: { children: React.ReactNode }) {
-  const [folders, setFolders] = useState<MailFolder[]>(mockFolders);
+  const [folders, setFolders] = useState<MailFolder[]>([]);
   const [labels, setLabels] = useState<Label[]>(mockLabels);
   const [newsletters, setNewsletters] = useState<Message[]>(MOCK_NEWSLETTERS.map(convertEmailToMessage));
   const [notifications, setNotifications] = useState<Message[]>(MOCK_NOTIFICATIONS.map(convertEmailToMessage));
@@ -120,9 +165,34 @@ export function MailProvider({ children }: { children: React.ReactNode }) {
   const [scheduled, setScheduled] = useState<Message[]>(MOCK_SCHEDULED.map(convertEmailToMessage));
 
   const refreshFolders = async () => {
-    // Mock implementation - no API calls
-    setFolders(mockFolders);
-    setLabels(mockLabels);
+    try {
+      const accessToken = getAccessToken();
+      if (!accessToken) {
+        console.log('No access token available, setting empty folders');
+        setFolders([]);
+        setLabels(mockLabels);
+        return;
+      }
+
+      const response = await fetchFolders(accessToken);
+      if (response.success && response.data) {
+        const convertedFolders = response.data.map((folder) => 
+          convertApiFolderToMailFolder(folder)
+        );
+        // Sort folders by order (based on folder priority)
+        const sortedFolders = convertedFolders.sort((a, b) => a.order - b.order);
+        setFolders(sortedFolders);
+        setLabels(mockLabels); // Keep labels hardcoded for now
+      } else {
+        console.log('API response unsuccessful, setting empty folders');
+        setFolders([]);
+        setLabels(mockLabels);
+      }
+    } catch (error) {
+      console.error('Failed to fetch folders from API, setting empty folders:', error);
+      setFolders([]);
+      setLabels(mockLabels);
+    }
   };
 
   const refreshVirtualFolders = async () => {

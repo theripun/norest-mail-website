@@ -39,8 +39,6 @@ export function Sidebar() {
   const [isFoldersOpen, setIsFoldersOpen] = useState(true);
   const [isLabelsOpen, setIsLabelsOpen] = useState(true);
 
-  const isLoadingFolders = folders.length === 0;
-
   if (pathname.startsWith('/app/settings')) {
     const settingsGroups = [
       {
@@ -180,7 +178,7 @@ export function Sidebar() {
   }
 
   const renderFolder = (folder: MailFolder, depth = 0) => {
-    const Icon = getIconForFolder(folder.icon);
+    const Icon = getIconForFolder(folder.key); // Use folder.key instead of folder.icon since API provides type
     const isSelected = isActive(folder.key);
     const count = folder.key === 'inbox' ? unreadInboxCount : (folder.unreadCount > 0 ? folder.unreadCount : null);
 
@@ -249,11 +247,8 @@ export function Sidebar() {
 
           {isFoldersOpen && (
             <div className="flex flex-col gap-[1px] mt-1">
-              {folders.length === 0 && !isLoadingFolders && (
+              {folders.length === 0 && (
                 <div className="px-2 py-1.5 text-[12px] text-text-tertiary">No folders found</div>
-              )}
-              {isLoadingFolders && (
-                <div className="px-2 py-1.5 text-[12px] text-text-tertiary animate-pulse">Loading folders...</div>
               )}
               {folders.map(folder => renderFolder(folder, 0))}
             </div>

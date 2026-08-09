@@ -5,14 +5,17 @@ import { useTheme } from "next-themes";
 import { useState, useEffect, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { getUserProfile } from "@/lib/auth_api";
+import { getAccessToken, clearTokens } from "@/lib/token_manager";
 
 export interface ProfileData {
+  id: string;
+  username: string;
+  email: string;
   displayName: string;
-  timezone: string;
-  language: string;
-  enable2fa: boolean;
-  signatureStyle: string;
-  profilePictureURL: string;
+  avatarUrl: string | null;
+  createdAt: string;
 }
 
 export interface SubscriptionData {
@@ -70,6 +73,7 @@ export interface SubscriptionData {
 
 export function Header() {
   const { theme, setTheme } = useTheme();
+  const router = useRouter();
   const [mounted, setMounted] = useState(false);
   const [showSubscriptionModal, setShowSubscriptionModal] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
@@ -80,31 +84,76 @@ export function Header() {
 
   useEffect(() => {
     setMounted(true);
-    // Mock implementation - set default profile and subscription data
-    setProfile({
-      displayName: 'Ripun',
-      timezone: 'UTC',
-      language: 'en',
-      enable2fa: false,
-      signatureStyle: 'professional',
-      profilePictureURL: ''
-    });
     
+    // Fetch user profile from API
+    const fetchProfile = async () => {
+      try {
+        const accessToken = getAccessToken();
+        if (!accessToken) {
+          console.log('No access token available, using default profile');
+          setProfile({
+            id: '',
+            username: '',
+            email: '',
+            displayName: 'Guest',
+            avatarUrl: null,
+            createdAt: ''
+          });
+          return;
+        }
+
+        const response = await getUserProfile(accessToken);
+        if (response.success && response.data) {
+          setProfile({
+            id: response.data.id,
+            username: response.data.username,
+            email: response.data.email,
+            displayName: response.data.displayName,
+            avatarUrl: response.data.avatarUrl,
+            createdAt: response.data.createdAt
+          });
+        } else {
+          console.log('API response unsuccessful, using default profile');
+          setProfile({
+            id: '',
+            username: '',
+            email: '',
+            displayName: 'Guest',
+            avatarUrl: null,
+            createdAt: ''
+          });
+        }
+      } catch (error) {
+        console.error('Failed to fetch user profile from API, using default profile:', error);
+        setProfile({
+          id: '',
+          username: '',
+          email: '',
+          displayName: 'Guest',
+          avatarUrl: null,
+          createdAt: ''
+        });
+      }
+    };
+
+    fetchProfile();
+    
+    // Mock subscription data for now
     setSubData({
       subscription: {
         id: 'mock-sub-1',
         status: 'active',
         plan: {
-          id: 'pro',
-          name: 'Pro',
-          displayName: 'Pro Plan',
-          description: 'Professional email service',
-          features: ['Unlimited email', 'Priority support', 'Advanced security']
+          id: 'free',
+          name: 'Free',
+          displayName: 'FREE',
+          description: 'Basic email service',
+          features: ['1 Email Address', '1GB Storage', 'Basic Support']
         },
         billing: {
           interval: 'monthly',
           currency: 'USD',
-          price: 19.99,
+          price: 0,
           trial: false,
           trialEndsAt: null
         },
@@ -123,21 +172,21 @@ export function Header() {
           cancelledAt: null
         },
         limits: {
-          mailboxes: 10,
-          storageBytes: 10737418240
+          mailboxes: 1,
+          storageBytes: 1073741824
         },
         addons: [],
         usage: {
           mailboxes: {
-            used: 2,
-            limit: 10
+            used: 1,
+            limit: 1
           },
           storage: {
-            usedBytes: 536870912,
-            limitBytes: 10737418240,
-            used: '500 MB',
-            limit: '10 GB',
-            usedPercent: 5
+            usedBytes: 0,
+            limitBytes: 1073741824,
+            used: '0 MB',
+            limit: '1 GB',
+            usedPercent: 0
           }
         }
       }
@@ -156,6 +205,12 @@ export function Header() {
 
   const toggleTheme = () => {
     setTheme(theme === "dark" ? "light" : "dark");
+  };
+
+  const handleLogout = () => {
+    clearTokens();
+    setShowProfileMenu(false);
+    router.push('/account/sign-in');
   };
 
   return (
@@ -181,7 +236,7 @@ export function Header() {
             className="hidden sm:flex items-center mr-1 px-2.5 py-1 rounded-full border-2 border-border-divider text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-[#1A1A1A] transition-colors cursor-pointer"
           >
             <span className="text-[11px] font-bold tracking-wider uppercase">
-              {subData?.subscription?.plan?.displayName || "Loading..."}
+              {subData?.subscription?.plan?.displayName || "FREE"}
             </span>
           </div>
 
@@ -218,14 +273,14 @@ export function Header() {
                 onClick={() => setShowProfileMenu(!showProfileMenu)}
                 className="flex cursor-pointer items-center gap-2 px-1.5 py-1.5 pr-3.5 rounded-full bg-bg-panel border-2 border-border-divider hover:bg-bg-surface transition-all shadow-sm"
               >
-                {profile.profilePictureURL ? (
-                  <img src={profile.profilePictureURL} alt={profile.displayName} className="w-7 h-7 rounded-full object-cover shadow-inner" />
+                {profile.avatarUrl ? (
+                  <img src={profile.avatarUrl} alt={profile.displayName} className="w-7 h-7 rounded-full object-cover shadow-inner" />
                 ) : (
                   <div className="w-7 h-7 rounded-full bg-black dark:bg-white flex items-center justify-center text-white dark:text-black text-[12px] font-bold shadow-inner">
-                    {profile.displayName.substring(0, 2).toUpperCase()}
+                    {profile.displayName.charAt(0).toUpperCase()}
                   </div>
                 )}
-                <span className="text-[13px] font-semibold text-text-primary">{profile.displayName.split(' ')[0]}</span>
+                <span className="text-[13px] font-semibold text-text-primary">{profile.displayName}</span>
                 <ChevronDown
                   size={14}
                   className={`text-text-tertiary ml-1 transition-transform duration-200 ${showProfileMenu ? 'rotate-180' : ''}`}
@@ -244,7 +299,13 @@ export function Header() {
                     {/* User info header */}
                     <div className="px-4 py-3 border-b border-black/5 dark:border-white/5">
                       <p className="text-[13px] font-semibold text-gray-900 dark:text-white">{profile.displayName}</p>
-                      <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">{profile.timezone}</p>
+                      {/* <p className="text-[11px] font-semibold text-gray-500 dark:text-white mt-0.5">@{profile.username}</p> */}
+                      <p className="text-[11px] font-semibold text-gray-500 dark:text-white mt-0.5">{profile.email}</p>
+                      {profile.createdAt && (
+                        <p className="text-[10px] text-gray-400 dark:text-white mt-1">
+                          Member since {new Date(profile.createdAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}
+                        </p>
+                      )}
                     </div>
 
                     {/* Menu items */}
@@ -269,7 +330,7 @@ export function Header() {
                     {/* Divider + Logout */}
                     <div className="border-t border-black/5 dark:border-white/5 py-1">
                       <button
-                        onClick={() => setShowProfileMenu(false)}
+                        onClick={handleLogout}
                         className="w-full flex items-center gap-2.5 px-4 py-2.5 text-[13px] font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors text-left cursor-pointer"
                       >
                         <LogOut size={15} />
@@ -319,7 +380,7 @@ export function Header() {
                     <div className="flex-1 px-4 sm:px-2 pt-4 pb-5 sm:py-6 sm:pr-6 flex flex-col justify-center">
                       <div className="flex justify-between items-start mb-2">
                         <div className="flex items-center gap-2">
-                          <h2 className="text-[22px] font-bold text-gray-900 dark:text-white tracking-tight">Norest {subData?.subscription.plan.displayName || "Enterprise"}</h2>
+                          <h2 className="text-[22px] font-bold text-gray-900 dark:text-white tracking-tight">Norest {subData?.subscription.plan.displayName || "Pro"}</h2>
 
                         </div>
                         {/* Close Button */}
@@ -332,7 +393,7 @@ export function Header() {
                       </div>
 
                       <p className="text-[15px] text-gray-500 dark:text-gray-400 font-medium leading-relaxed mb-8">
-                        Enterprise billing portal for managing your subscriptions, invoices & team limits.
+                        {subData?.subscription.plan.displayName || "Pro"} billing portal for managing your subscriptions, invoices & team limits.
                       </p>
 
                       <div className="flex items-end justify-between mt-auto">
@@ -383,7 +444,7 @@ export function Header() {
                       <div className="flex items-start gap-8 sm:gap-12 text-[13px]">
                         <div className="flex flex-col gap-1">
                           <span className="text-gray-500 font-medium">Used for</span>
-                          <span className="font-bold text-gray-900 dark:text-white">Norest {subData?.subscription.plan.displayName || "Enterprise"}</span>
+                          <span className="font-bold text-gray-900 dark:text-white">Norest {subData?.subscription.plan.displayName || "Pro"}</span>
                         </div>
                         <div className="flex flex-col gap-1">
                           <span className="text-gray-500 font-medium">Last charged</span>

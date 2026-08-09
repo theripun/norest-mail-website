@@ -1,72 +1,97 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Email, MOCK_EMAILS, MOCK_DRAFTS, MOCK_SENT, MOCK_SCHEDULED, MOCK_ARCHIVE, MOCK_NEWSLETTERS, MOCK_NOTIFICATIONS } from '../data/mockData';
+import { Email } from '../data/mockData';
 import { useMail } from '../context/MailContext';
+import { fetchMessages, ApiMessage } from '@/lib/mail_api';
+import { getAccessToken } from '@/lib/token_manager';
+
+// Convert API message to Email format
+const convertApiMessageToEmail = (apiMessage: ApiMessage): Email => {
+  const receivedDate = new Date(apiMessage.receivedAt);
+  const formattedDate = receivedDate.toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+
+  return {
+    id: apiMessage.id,
+    senderName: apiMessage.senderName || apiMessage.senderAddress.split('@')[0],
+    senderEmail: apiMessage.senderAddress,
+    recipientEmail: '', // Not provided by API
+    subject: apiMessage.subject,
+    snippet: apiMessage.preview,
+    body: apiMessage.preview, // API only provides preview, using as body for now
+    date: formattedDate,
+    isUnread: !apiMessage.flags.seen,
+    isStarred: apiMessage.flags.starred,
+    hasAttachment: apiMessage.hasAttachments,
+    // Set defaults for fields not provided by API
+    labels: [],
+  };
+};
 
 export function useMessages(folderKey: string) {
   const { folders, refreshFolders } = useMail();
   const [messages, setMessages] = useState<Email[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Get mock data based on folder key
-  const getMockDataForFolder = useCallback((key: string): Email[] => {
-    switch (key.toLowerCase()) {
-      case 'inbox':
-        return MOCK_EMAILS;
-      case 'drafts':
-        return MOCK_DRAFTS;
-      case 'sent':
-        return MOCK_SENT;
-      case 'scheduled':
-        return MOCK_SCHEDULED;
-      case 'archive':
-        return MOCK_ARCHIVE;
-      case 'newsletter':
-        return MOCK_NEWSLETTERS;
-      case 'notifications':
-        return MOCK_NOTIFICATIONS;
-      default:
-        return MOCK_EMAILS;
-    }
-  }, []);
-
-  const fetchMessages = useCallback(async () => {
+  const loadMessages = useCallback(async () => {
     setIsLoading(true);
     try {
-      // Simulate API delay
-      await new Promise(resolve => setTimeout(resolve, 300));
-      const mockData = getMockDataForFolder(folderKey);
-      setMessages(mockData);
+      const accessToken = getAccessToken();
+      if (!accessToken) {
+        console.log('No access token available, setting empty messages');
+        setMessages([]);
+        setIsLoading(false);
+        return;
+      }
+
+      const response = await fetchMessages(accessToken, { 
+        folder: folderKey,
+        limit: 25
+      });
+
+      if (response.success && response.data) {
+        const convertedMessages = response.data.messages.map(convertApiMessageToEmail);
+        setMessages(convertedMessages);
+      } else {
+        console.log('API response unsuccessful, setting empty messages');
+        setMessages([]);
+      }
     } catch (err) {
       console.error("Failed to fetch messages for folder " + folderKey, err);
+      setMessages([]);
     } finally {
       setIsLoading(false);
     }
-  }, [folderKey, getMockDataForFolder]);
+  }, [folderKey]);
 
   useEffect(() => {
-    fetchMessages();
-  }, [fetchMessages]);
+    loadMessages();
+  }, [loadMessages]);
 
   const markAsRead = async (ids: string[]) => {
     // Optimistic update
     setMessages(prev => prev.map(m => ids.includes(m.id) ? { ...m, isUnread: false } : m));
     try {
-      // Mock implementation - no API call
+      // TODO: Implement actual API call to mark as read
       refreshFolders(); // Update unread count in sidebar
     } catch (err) {
       console.error("Failed to mark as read", err);
-      fetchMessages(); // Revert on failure
+      loadMessages(); // Revert on failure
     }
   };
 
   const markAsUnread = async (ids: string[]) => {
     setMessages(prev => prev.map(m => ids.includes(m.id) ? { ...m, isUnread: true } : m));
     try {
-      // Mock implementation - no API call
+      // TODO: Implement actual API call to mark as unread
       refreshFolders();
     } catch (err) {
       console.error("Failed to mark as unread", err);
-      fetchMessages();
+      loadMessages();
     }
   };
 
@@ -76,11 +101,11 @@ export function useMessages(folderKey: string) {
       setMessages(prev => prev.filter(m => !ids.includes(m.id)));
     }
     try {
-      // Mock implementation - no API call
+      // TODO: Implement actual API call to archive messages
       refreshFolders();
     } catch (err) {
       console.error("Failed to archive messages", err);
-      fetchMessages();
+      loadMessages();
     }
   };
 
@@ -89,21 +114,21 @@ export function useMessages(folderKey: string) {
       setMessages(prev => prev.filter(m => !ids.includes(m.id)));
     }
     try {
-      // Mock implementation - no API call
+      // TODO: Implement actual API call to trash messages
       refreshFolders();
     } catch (err) {
       console.error("Failed to trash messages", err);
-      fetchMessages();
+      loadMessages();
     }
   };
 
   const starMessages = async (ids: string[]) => {
     setMessages(prev => prev.map(m => ids.includes(m.id) ? { ...m, isStarred: true } : m));
     try {
-      // Mock implementation - no API call
+      // TODO: Implement actual API call to star messages
     } catch (err) {
       console.error("Failed to star messages", err);
-      fetchMessages();
+      loadMessages();
     }
   };
 
@@ -115,6 +140,6 @@ export function useMessages(folderKey: string) {
     archiveMessages,
     trashMessages,
     starMessages,
-    fetchMessages
+    fetchMessages: loadMessages
   };
 }

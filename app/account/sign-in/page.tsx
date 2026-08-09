@@ -4,6 +4,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FaEye, FaEyeSlash } from "react-icons/fa";
+import { login } from "@/lib/auth_api";
+import { saveTokens, setupTokenRefresh } from "@/lib/token_manager";
 
 const IosSpinner = ({ className = "w-5 h-5" }) => (
   <svg className={`animate-spin ${className}`} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -21,31 +23,52 @@ export default function SignIn() {
   const [error, setError] = useState("");
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   
+  const validatePassword = (pass: string) => {
+    if (!pass) return "";
+    if (pass.length < 8) return "Must be at least 8 characters.";
+    if (!/[A-Z]/.test(pass)) return "Must contain at least one uppercase letter.";
+    if (!/[a-z]/.test(pass)) return "Must contain at least one lowercase letter.";
+    if (!/\d/.test(pass)) return "Must contain at least one number.";
+    if (!/[@$!%*?&]/.test(pass)) return "Must contain at least one symbol (e.g. @, #, $).";
+    if (/\s/.test(pass)) return "Password cannot contain spaces.";
+    return "";
+  };
+  
+  const [passwordError, setPasswordError] = useState("");
+  
   const [isForgotPasswordMode, setIsForgotPasswordMode] = useState(false);
   const [forgotPasswordSuccess, setForgotPasswordSuccess] = useState(false);
   const [isSubmittingForgot, setIsSubmittingForgot] = useState(false);
 
   const handleSignIn = async () => {
-    if (!email || !password) return;
+    if (!email || !password || passwordError) return;
     setIsLoggingIn(true);
     setError("");
 
     try {
-      // Mock implementation - simulate login
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      
-      if (typeof window !== "undefined") {
-        // Mock token storage
-        localStorage.setItem("accessToken", "mock-access-token");
-        localStorage.setItem("refreshToken", "mock-refresh-token");
-        localStorage.setItem("expiresIn", "3600");
-        localStorage.setItem("tokenIssuedAt", Date.now().toString());
+      const response = await login({
+        email: email,
+        password: password
+      });
+
+      if (response.success && response.data) {
+        // Save tokens
+        saveTokens(
+          response.data.accessToken,
+          response.data.refreshToken,
+          response.data.expiresIn
+        );
+
+        // Setup automatic token refresh
+        setupTokenRefresh();
+
+        setIsPageLoading(true);
+        
+        // Redirect to inbox
+        router.push("/app/inbox");
+      } else {
+        throw new Error(response.error?.message || "Login failed");
       }
-      
-      setIsPageLoading(true);
-      
-      // Redirect to the platform or dashboard
-      router.push("/app"); // Adjust destination as needed
     } catch (e: any) {
       setError(e.message || "Invalid email or password");
     } finally {
@@ -125,7 +148,7 @@ export default function SignIn() {
                         type="email"
                         placeholder="you@norestmail.com"
                         value={email}
-                        onChange={(e) => setEmail(e.target.value)}
+                        onChange={(e) => setEmail(e.target.value.replace(/\s/g, ''))}
                         className="w-full h-full bg-transparent font-bold placeholder:font-medium px-4 text-[14px] outline-none placeholder:text-gray-400 transition-colors text-gray-900"
                         onKeyDown={(e) => e.key === 'Enter' && (isForgotPasswordMode ? handleForgotPassword() : handleSignIn())}
                       />
@@ -151,8 +174,12 @@ export default function SignIn() {
                             type={showPassword ? "text" : "password"}
                             placeholder="Enter your password"
                             value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            className="w-full h-[52px] bg-[#fff] border border-black/5 focus:border-black/20 rounded-[14px] px-4 pr-12 text-[14px] font-bold placeholder:font-medium text-gray-900 outline-none transition-colors placeholder:text-gray-400"
+                            onChange={(e) => {
+                              const val = e.target.value.replace(/\s/g, '');
+                              setPassword(val);
+                              setPasswordError(validatePassword(val));
+                            }}
+                            className={`w-full h-[52px] bg-[#fff] border ${passwordError ? 'border-red-400 focus:border-red-500' : 'border-black/5 focus:border-black/20'} rounded-[14px] px-4 pr-12 text-[14px] font-bold placeholder:font-medium text-gray-900 outline-none transition-colors placeholder:text-gray-400`}
                             onKeyDown={(e) => e.key === 'Enter' && handleSignIn()}
                           />
                           <button
@@ -163,6 +190,20 @@ export default function SignIn() {
                             {showPassword ? <FaEyeSlash className="text-[18px]" /> : <FaEye className="text-[18px]" />}
                           </button>
                         </div>
+                        <AnimatePresence>
+                          {passwordError && (
+                            <motion.div
+                              initial={{ opacity: 0, y: -4 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, y: -4 }}
+                              className="mt-1"
+                            >
+                              <p className="text-[12px] font-medium text-red-600">
+                                {passwordError}
+                              </p>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
                       </div>
                     </>
                   )}
@@ -218,7 +259,7 @@ export default function SignIn() {
                       <>
                         <button
                           onClick={handleSignIn}
-                          disabled={isLoggingIn || !email || !password}
+                          disabled={isLoggingIn || !email || !password || passwordError !== ""}
                           className="cursor-pointer w-full h-[52px] bg-[#09090b] text-white font-semibold text-[15px] hover:bg-black transition-all rounded-[14px] flex justify-center items-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed"
                         >
                           {isLoggingIn ? <IosSpinner className="w-[18px] h-[18px] text-white" /> : null}

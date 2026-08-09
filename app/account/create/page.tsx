@@ -3,21 +3,10 @@ import { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FaGoogle, FaApple, FaGithub, FaFacebook, FaEnvelope, FaCheck, FaInfoCircle, FaEye, FaEyeSlash } from "react-icons/fa";
-
-export interface Plan {
-  id: string;
-  code: string;
-  name: string;
-  description: string;
-  monthlyPrice: number;
-  yearlyPrice: number;
-  currency: string;
-  storageQuota: number;
-  mailboxLimit: number;
-  features: string[];
-  isPublic: boolean;
-}
+import { FaCheck, FaEye, FaEyeSlash } from "react-icons/fa";
+import { fetchDomains, checkUsername, reserveUsername, register, Domain } from "@/lib/auth_api";
+import { saveTokens, setupTokenRefresh } from "@/lib/token_manager";
+import { Verified } from "lucide-react";
 
 const IosSpinner = ({ className = "w-5 h-5" }) => (
   <svg className={`animate-spin ${className}`} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -31,60 +20,12 @@ export default function CreateAccount() {
   const [isPageLoading, setIsPageLoading] = useState(false);
   const [showUsernameModal, setShowUsernameModal] = useState(false);
   const [isDomainOpen, setIsDomainOpen] = useState(false);
-  const [showPlans, setShowPlans] = useState(false);
-  const [selectedPlan, setSelectedPlan] = useState<any>(null);
-  const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">("monthly");
-  const [activePlanIndex, setActivePlanIndex] = useState(0);
-
-  const [plans, setPlans] = useState<Plan[]>([]);
-
-  useEffect(() => {
-    // Mock implementation - set mock plans
-    const mockPlans: Plan[] = [
-      {
-        id: 'free',
-        code: 'free',
-        name: 'Free',
-        description: 'Basic email service for personal use',
-        monthlyPrice: 0,
-        yearlyPrice: 0,
-        currency: 'USD',
-        storageQuota: 1073741824, // 1GB
-        mailboxLimit: 1,
-        features: ['1 Email Address', '1GB Storage', 'Basic Support'],
-        isPublic: true
-      },
-      {
-        id: 'pro',
-        code: 'pro',
-        name: 'Pro',
-        description: 'Professional email service for individuals',
-        monthlyPrice: 9.99,
-        yearlyPrice: 99.99,
-        currency: 'USD',
-        storageQuota: 10737418240, // 10GB
-        mailboxLimit: 5,
-        features: ['5 Email Addresses', '10GB Storage', 'Priority Support', 'Custom Domain'],
-        isPublic: true
-      },
-      {
-        id: 'business',
-        code: 'business',
-        name: 'Business',
-        description: 'Advanced email service for teams',
-        monthlyPrice: 29.99,
-        yearlyPrice: 299.99,
-        currency: 'USD',
-        storageQuota: 107374182400, // 100GB
-        mailboxLimit: 25,
-        features: ['25 Email Addresses', '100GB Storage', '24/7 Support', 'Custom Domain', 'Advanced Security'],
-        isPublic: true
-      }
-    ];
-    setPlans(mockPlans);
-  }, []);
+  const [showFullForm, setShowFullForm] = useState(false);
+  const [timeLeft, setTimeLeft] = useState(300); // 5 minutes in seconds
+  const [timerExpired, setTimerExpired] = useState(false);
 
   const [username, setUsername] = useState("");
+  const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -96,32 +37,66 @@ export default function CreateAccount() {
     if (!/[a-z]/.test(pass)) return "Must contain at least one lowercase letter.";
     if (!/\d/.test(pass)) return "Must contain at least one number.";
     if (!/[@$!%*?&]/.test(pass)) return "Must contain at least one symbol (e.g. @, #, $).";
+    if (/\s/.test(pass)) return "Password cannot contain spaces.";
     return "";
   };
-  const [domain, setDomain] = useState("@norestmail.com");
-  const [domainsList, setDomainsList] = useState<string[]>([]);
+
+  const formatTime = (seconds: number) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  };
+  const [domain, setDomain] = useState("");
+  const [domainsList, setDomainsList] = useState<Domain[]>([]);
 
   const [isChecking, setIsChecking] = useState(false);
   const [availabilityMessage, setAvailabilityMessage] = useState("");
   const [isUsernameAvailable, setIsUsernameAvailable] = useState<boolean | null>(null);
   const [pinCode, setPinCode] = useState("");
+  const [isLoadingDomains, setIsLoadingDomains] = useState(false);
+  const [domainError, setDomainError] = useState("");
+  const [reservationId, setReservationId] = useState("");
+  const [isReserving, setIsReserving] = useState(false);
   const pinInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   // Fetch domains when modal opens
   useEffect(() => {
     if (showUsernameModal) {
-      // Mock implementation - set mock domains
-      const mockDomains = ['norestmail.com', 'norest.in'];
-      setDomainsList(mockDomains);
-      if (!mockDomains.some((d: string) => "@" + d === domain)) {
-        setDomain("@" + mockDomains[0]);
-      }
+      const loadDomains = async () => {
+        try {
+          setIsLoadingDomains(true);
+          setDomainError("");
+          const response = await fetchDomains();
+          if (response.success && response.data.domains) {
+            setDomainsList(response.data.domains);
+            // Set default domain
+            const defaultDomain = response.data.domains.find(d => d.default) || response.data.domains[0];
+            if (defaultDomain) {
+              setDomain("@" + defaultDomain.domain);
+            }
+          }
+        } catch (error: any) {
+          const errorMessage = error?.message || "Failed to fetch domains";
+          setDomainError(errorMessage);
+          console.error("Failed to fetch domains:", error);
+          // Fallback to mock domains on error
+          const mockDomains: Domain[] = [
+            { id: 'mock1', name: 'Mock', domain: 'norestmail.com', default: true, status: 'active' },
+            { id: 'mock2', name: 'Mock', domain: 'norest.in', default: false, status: 'active' }
+          ];
+          setDomainsList(mockDomains);
+          setDomain("@" + mockDomains[0].domain);
+        } finally {
+          setIsLoadingDomains(false);
+        }
+      };
+      loadDomains();
     }
   }, [showUsernameModal]);
 
-  // Debounced username check
+  // Debounced username check (only before reservation)
   useEffect(() => {
-    if (!username) {
+    if (!username || !domain || isLoadingDomains || showFullForm) {
       setAvailabilityMessage("");
       setIsUsernameAvailable(null);
       return;
@@ -130,18 +105,28 @@ export default function CreateAccount() {
     const check = async () => {
       try {
         setIsChecking(true);
-        // Mock implementation - simulate username check
-        await new Promise(resolve => setTimeout(resolve, 300));
-        // For demo, assume username is available if it's not empty
-        if (username.length >= 3) {
-          setAvailabilityMessage("Username is available!");
-          setIsUsernameAvailable(true);
+        const selectedDomainObj = domainsList.find(d => "@" + d.domain === domain);
+        const cleanDomain = selectedDomainObj?.domain || domain.replace("@", "");
+        
+        const response = await checkUsername({
+          username: username,
+          domain: cleanDomain
+        });
+
+        if (response.success && response.data) {
+          if (response.data.available) {
+            setAvailabilityMessage("Username is available!");
+            setIsUsernameAvailable(true);
+          } else {
+            setAvailabilityMessage("Username is already taken.");
+            setIsUsernameAvailable(false);
+          }
         } else {
-          setAvailabilityMessage("Username must be at least 3 characters.");
+          setAvailabilityMessage("Error checking availability.");
           setIsUsernameAvailable(false);
         }
-      } catch (e) {
-        setAvailabilityMessage("Error checking availability.");
+      } catch (e: any) {
+        setAvailabilityMessage(e.message || "Error checking availability.");
         setIsUsernameAvailable(false);
       } finally {
         setIsChecking(false);
@@ -150,7 +135,27 @@ export default function CreateAccount() {
 
     const timeoutId = setTimeout(check, 500);
     return () => clearTimeout(timeoutId);
-  }, [username, domain]);
+  }, [username, domain, domainsList, isLoadingDomains, showFullForm]);
+
+  // Timer countdown for registration window
+  useEffect(() => {
+    if (showFullForm && timeLeft > 0) {
+      const timer = setInterval(() => {
+        setTimeLeft((prev) => prev - 1);
+      }, 1000);
+      return () => clearInterval(timer);
+    } else if (timeLeft === 0 && showFullForm) {
+      setTimerExpired(true);
+    }
+  }, [showFullForm, timeLeft]);
+
+  // Reset timer when showing full form
+  useEffect(() => {
+    if (showFullForm) {
+      setTimeLeft(300);
+      setTimerExpired(false);
+    }
+  }, [showFullForm]);
 
   const handleGoogleClick = () => {
     setIsLoadingGoogle(true);
@@ -169,47 +174,122 @@ export default function CreateAccount() {
   };
 
   const handleCheckAvailability = async () => {
-    if (!username || !password || isUsernameAvailable === false) return;
-    if (domain === "@norest.in" && pinCode.length !== 8) return;
+    if (!username || !domain || isUsernameAvailable === false) return;
+    const selectedDomainObj = domainsList.find(d => "@" + d.domain === domain);
+    if (selectedDomainObj?.domain === "norest.in" && pinCode.length !== 8) return;
 
-    // In the new flow, we just check availability (which is already done by the debouncer) 
-    // and then show the plans. We do NOT reserve yet.
-    if (isUsernameAvailable) {
-      setShowPlans(true);
+    // Check availability first
+    try {
+      setIsChecking(true);
+      const cleanDomain = selectedDomainObj?.domain || domain.replace("@", "");
+      
+      const response = await checkUsername({
+        username: username,
+        domain: cleanDomain
+      });
+
+      if (response.success && response.data && response.data.available) {
+        // Username is available, now reserve it
+        setIsReserving(true);
+        const reserveResponse = await reserveUsername({
+          username: username,
+          domain: cleanDomain
+        });
+
+        if (reserveResponse.success && reserveResponse.data) {
+          setReservationId(reserveResponse.data.reservationId);
+          setShowFullForm(true);
+          setTimeLeft(300); // Reset timer to 5 minutes
+          setTimerExpired(false);
+          setAvailabilityMessage("Username reserved successfully!");
+          setIsUsernameAvailable(true);
+        } else {
+          setAvailabilityMessage(reserveResponse.error?.message || "Failed to reserve username");
+          setIsUsernameAvailable(false);
+        }
+      } else {
+        setAvailabilityMessage("Username is already taken.");
+        setIsUsernameAvailable(false);
+      }
+    } catch (e: any) {
+      setAvailabilityMessage(e.message || "Error checking availability.");
+      setIsUsernameAvailable(false);
+    } finally {
+      setIsChecking(false);
+      setIsReserving(false);
     }
   };
 
+  const handleShowPlans = async () => {
+    if (!password || !displayName || passwordError) return;
+    
+    // Skip plan selection and directly register
+    await handleFinalContinue();
+  };
+
   const handleFinalContinue = async () => {
-    if (!selectedPlan) return;
+    // Check if timer has expired
+    if (timerExpired) {
+      alert("Registration time has expired. Please reserve your username again.");
+      setShowFullForm(false);
+      setTimerExpired(false);
+      setTimeLeft(300);
+      setReservationId("");
+      return;
+    }
+    
     setIsPageLoading(true);
 
     try {
-      const cleanDomain = domain.replace("@", "");
+      const selectedDomainObj = domainsList.find(d => "@" + d.domain === domain);
+      const cleanDomain = selectedDomainObj?.domain || domain.replace("@", "");
 
-      if (selectedPlan.monthlyPrice === 0) {
-        // Free flow - mock implementation
-        await new Promise(resolve => setTimeout(resolve, 1000));
-
-        if (typeof window !== "undefined") {
-          localStorage.setItem("reservedUsername", username);
-          localStorage.setItem("reservedDomain", cleanDomain);
-          localStorage.setItem("registeredPassword", password);
-          localStorage.setItem("accessToken", "mock-access-token");
+      // Re-reserve username if needed (in case reservation expired)
+      let currentReservationId = reservationId;
+      if (!currentReservationId) {
+        try {
+          const reserveResponse = await reserveUsername({
+            username: username,
+            domain: cleanDomain
+          });
+          if (reserveResponse.success && reserveResponse.data) {
+            currentReservationId = reserveResponse.data.reservationId;
+            setReservationId(currentReservationId);
+          } else {
+            throw new Error(reserveResponse.error?.message || "Failed to reserve username");
+          }
+        } catch (e: any) {
+          throw new Error(e.message || "Failed to reserve username");
         }
-        router.push("/account/create/complete-profile");
+      }
+
+      // Register the user
+      const response = await register({
+        username: username,
+        domain: cleanDomain,
+        reservationId: currentReservationId,
+        displayName: displayName,
+        password: password
+      });
+
+      if (response.success && response.data) {
+        // Save tokens
+        saveTokens(
+          response.data.accessToken,
+          response.data.refreshToken,
+          response.data.expiresIn
+        );
+
+        // Setup automatic token refresh
+        setupTokenRefresh();
+
+        // Go directly to inbox
+        router.push("/app/inbox");
       } else {
-        // Paid flow
-        if (typeof window !== "undefined") {
-          localStorage.setItem("pendingUsername", username);
-          localStorage.setItem("pendingDomain", cleanDomain);
-          localStorage.setItem("pendingPassword", password);
-          localStorage.setItem("pendingPlanId", selectedPlan.id);
-          localStorage.setItem("pendingBillingCycle", billingCycle);
-        }
-        router.push(`/account/create/subscription/${selectedPlan.id}/${billingCycle}/pay`);
+        throw new Error(response.error?.message || "Registration failed");
       }
     } catch (e: any) {
-      alert(e.message || "An error occurred");
+      alert(e.message || "An error occurred during registration");
       setIsPageLoading(false);
     }
   };
@@ -233,17 +313,6 @@ export default function CreateAccount() {
 
           {/* Left Pane - Auth Form */}
           <div className="flex w-full lg:w-[45%] flex-col items-center justify-center p-8 md:p-12 relative z-20 bg-white overflow-hidden">
-
-            {/* Blur Overlay when plans are shown but none selected */}
-            <AnimatePresence>
-              {showPlans && !selectedPlan && (
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  className="absolute inset-0 z-[100] bg-white/40 backdrop-blur-[3px]"
-                ></motion.div>
-              )}
-            </AnimatePresence>
 
             <motion.div
               initial={{ opacity: 0, y: 10 }}
@@ -309,184 +378,329 @@ export default function CreateAccount() {
                     transition={{ duration: 0.3 }}
                     className="w-full flex flex-col items-center"
                   >
-                    <h1 className="mb-2 text-[28px] md:text-[32px] font-medium leading-[1.2] tracking-tight text-gray-900">
-                      Secure your username
+                    <h1 className="mb-1 text-[24px] md:text-[26px] font-semibold text-gray-900">
+                      {showFullForm ? "Complete your account" : "Secure your username"}
                     </h1>
-                    <p className="mb-10 text-[14px] text-black font-medium leading-relaxed">
-                      Set up your primary Norest Mail address <br />for your first mailbox.
+                    <p className="mb-8 text-[13px] text-gray-500 font-medium leading-relaxed">
+                      {showFullForm ? "Enter your details to complete account setup." : "Set up your primary Norest Mail address for your first mailbox."}
                     </p>
 
-                    <div className="w-full flex flex-col gap-5 text-left">
-                      {/* Username Input Row */}
-                      <div className="relative z-[70]">
-                        <label className="block text-[13px] font-bold text-gray-900 mb-2">Username</label>
-                        <div className="flex w-full items-center bg-[#fff] border border-black/5 rounded-[14px] transition-colors h-[52px] focus-within:bg-[#fff]">
-                          <input
-                            type="text"
-                            placeholder="username"
-                            value={username}
-                            onChange={(e) => setUsername(e.target.value)}
-                            className={`w-full h-full bg-transparent font-bold placeholder:font-medium px-4 text-[14px] outline-none placeholder:text-gray-400 transition-colors ${isUsernameAvailable === false ? 'text-red-700' : isUsernameAvailable === true ? 'text-black' : 'text-gray-900'}`}
-                          />
-                          <div className="relative h-full shrink-0 flex items-center">
-                            <div className="h-6 w-[1px] bg-gray-300 mr-1"></div>
-                            <button
-                              type="button"
-                              onClick={() => setIsDomainOpen(!isDomainOpen)}
-                              className="cursor-pointer flex items-center gap-2 h-full px-4 text-[14px] font-bold text-black hover:text-gray-600 transition-colors outline-none"
-                            >
-                              {domain}
-                              <motion.svg animate={{ rotate: isDomainOpen ? 180 : 0 }} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9"></polyline></motion.svg>
-                            </button>
+                    <div className="w-full flex flex-col gap-6 text-left">
+                      {/* Step 1: Username + Domain Selection (only shown before reservation) */}
+                      <AnimatePresence>
+                        {!showFullForm && (
+                          <motion.div
+                            initial={{ opacity: 1 }}
+                            exit={{ opacity: 0, height: 0 }}
+                            className="flex flex-col gap-6"
+                          >
+                            {/* Username Input Row */}
+                            <div className="relative z-[70]">
+                              <div className="flex flex-col gap-2">
+                                <label className="text-[12px] font-semibold text-gray-700">Username</label>
+                                <div className="flex flex-col sm:flex-row gap-3">
+                                  <div className="flex-1 relative">
+                                    <input
+                                      type="text"
+                                      placeholder="Enter username"
+                                      value={username}
+                                      onChange={(e) => {
+                                        const value = e.target.value.replace(/\s/g, '');
+                                        setUsername(value);
+                                      }}
+                                      className={`w-full h-14 bg-transparent ${isUsernameAvailable === false ? 'border-b-2 border-red-400' : isUsernameAvailable === true ? 'border-b-2 border-blue-500' : 'border-b border-gray-200'} focus:border-b-2 focus:border-blue-500 rounded-none px-0 py-2 text-[15px] font-medium placeholder:text-gray-400 text-gray-900 outline-none transition-all`}
+                                    />
+                                    {/* {isUsernameAvailable === true && (
+                                      <div className="absolute right-0 top-1/2 -translate-y-1/2 text-black">
+                                        <Verified className="text-[10px]" />
+                                      </div>
+                                    )} */}
+                                  </div>
+                                  <div className="relative w-full sm:w-[160px]">
+                                    <button
+                                      type="button"
+                                      onClick={() => setIsDomainOpen(!isDomainOpen)}
+                                      className={`w-full h-14 bg-transparent border-b ${isDomainOpen ? 'border-b-2 border-blue-500' : 'border-gray-200'} hover:border-gray-300 rounded-none px-0 py-2 text-[13px] font-medium text-gray-700 flex items-center justify-between transition-all`}
+                                    >
+                                      <span className="truncate">{isLoadingDomains ? 'Loading...' : domain.replace('@', '') || 'Domain'}</span>
+                                      <motion.svg animate={{ rotate: isDomainOpen ? 180 : 0 }} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9"></polyline></motion.svg>
+                                    </button>
 
+                                    <AnimatePresence>
+                                      {isDomainOpen && (
+                                        <motion.div
+                                          initial={{ opacity: 0, y: 8 }}
+                                          animate={{ opacity: 1, y: 0 }}
+                                          exit={{ opacity: 0, y: 8 }}
+                                          className="absolute right-0 top-[calc(100%+4px)] w-[220px] bg-white/95 backdrop-blur-lg border border-gray-100 rounded-xl shadow-2xl overflow-hidden z-50"
+                                        >
+                                          {isLoadingDomains ? (
+                                            <div className="px-5 py-4 text-[13px] text-gray-400 flex items-center gap-2">
+                                              <IosSpinner className="w-4 h-4" />
+                                            </div>
+                                          ) : domainError ? (
+                                            <div className="px-5 py-4 text-[12px] text-red-600 leading-tight">
+                                              {domainError}
+                                            </div>
+                                          ) : domainsList.length > 0 ? (
+                                            domainsList.map(d => (
+                                              <button
+                                                key={d.id}
+                                                type="button"
+                                                onClick={() => { setDomain("@" + d.domain); setIsDomainOpen(false); }}
+                                                className={`cursor-pointer w-full text-left px-5 py-3 text-[13px] font-medium transition-all ${domain === "@" + d.domain ? "bg-blue-50 text-blue-700" : "text-gray-700 hover:bg-gray-50"}`}
+                                              >
+                                                @{d.domain}
+                                              </button>
+                                            ))
+                                          ) : (
+                                            <div className="px-5 py-4 text-[13px] text-gray-400">No domains available</div>
+                                          )}
+                                        </motion.div>
+                                      )}
+                                    </AnimatePresence>
+                                  </div>
+                                </div>
+                              </div>
+                              <AnimatePresence>
+                                {(availabilityMessage || isChecking) && (
+                                  <motion.div
+                                    initial={{ opacity: 0, y: -4 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    exit={{ opacity: 0, y: -4 }}
+                                    className="mt-2 flex items-center gap-2"
+                                  >
+                                    {isChecking && <IosSpinner className="w-4 h-4 text-gray-400" />}
+                                    {!isChecking && availabilityMessage && (
+                                      <p className={`text-[12px] font-semibold ${isUsernameAvailable === false ? 'text-red-600' : 'text-blue-600'}`}>
+                                        {availabilityMessage}
+                                      </p>
+                                    )}
+                                  </motion.div>
+                                )}
+                              </AnimatePresence>
+                              <AnimatePresence>
+                                {domainError && (
+                                  <motion.div
+                                    initial={{ opacity: 0, y: -4 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    exit={{ opacity: 0, y: -4 }}
+                                    className="mt-2"
+                                  >
+                                    <p className="text-[12px] text-red-600 font-medium">
+                                      {domainError}
+                                    </p>
+                                  </motion.div>
+                                )}
+                              </AnimatePresence>
+                            </div>
+
+                            {/* Invite Pin Code Field (only for norest.in) */}
                             <AnimatePresence>
-                              {isDomainOpen && (
-                                <motion.div
-                                  initial={{ opacity: 0, y: 5 }}
-                                  animate={{ opacity: 1, y: 0 }}
-                                  exit={{ opacity: 0, y: 5 }}
-                                  className="absolute right-0 top-[calc(100%+8px)] w-[160px] bg-white rounded-none shadow-[0_10px_40px_rgba(0,0,0,0.1)] border border-gray-100 overflow-hidden z-50 p-1.5"
-                                >
-                                  {domainsList.length > 0 ? (
-                                    domainsList.map(d => (
-                                      <button
-                                        key={d}
-                                        type="button"
-                                        onClick={() => { setDomain("@" + d); setIsDomainOpen(false); }}
-                                        className={`cursor-pointer w-full text-left px-3 py-2.5 rounded-none text-[13px] font-semibold transition-colors ${domain === "@" + d ? "bg-gray-100 text-gray-900" : "text-gray-600 hover:bg-gray-50"}`}
-                                      >
-                                        @{d}
-                                      </button>
-                                    ))
-                                  ) : (
-                                    <div className="px-3 py-2.5 text-[13px] text-gray-400">No domains available</div>
-                                  )}
+                              {domain === "@norest.in" && (
+                                <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+                                  <div className="flex flex-col gap-2">
+                                    <label className="text-[12px] font-medium text-gray-700">Invite Code</label>
+                                    <div className="flex justify-between gap-2">
+                                      {Array.from({ length: 8 }).map((_, i) => (
+                                        <input
+                                          key={i}
+                                          ref={(el) => {
+                                            pinInputRefs.current[i] = el;
+                                          }}
+                                          type="text"
+                                          maxLength={1}
+                                          value={pinCode[i] || ""}
+                                          onChange={(e) => {
+                                            const val = e.target.value;
+                                            const newPin = pinCode.split("");
+                                            newPin[i] = val;
+                                            setPinCode(newPin.join(""));
+                                            if (val && i < 7) {
+                                              pinInputRefs.current[i + 1]?.focus();
+                                            }
+                                          }}
+                                          onKeyDown={(e) => {
+                                            if (e.key === "Backspace" && !pinCode[i] && i > 0) {
+                                              pinInputRefs.current[i - 1]?.focus();
+                                            }
+                                          }}
+                                          onPaste={(e) => {
+                                            e.preventDefault();
+                                            const pasted = e.clipboardData.getData("text").slice(0, 8);
+                                            setPinCode(pasted);
+                                            pinInputRefs.current[Math.max(0, Math.min(pasted.length - 1, 7))]?.focus();
+                                          }}
+                                          className="flex-1 w-full h-14 bg-transparent border-b border-gray-200 text-center text-[18px] font-semibold text-gray-900 outline-none focus:border-b-2 focus:border-blue-500 rounded-none transition-all"
+                                        />
+                                      ))}
+                                    </div>
+                                    <p className="text-[12px] text-gray-500 font-normal leading-relaxed">
+                                      Note: The <span className="text-gray-700 font-medium">{domain}</span> domain is invite-only and requires an 8-character code.
+                                    </p>
+                                  </div>
                                 </motion.div>
                               )}
                             </AnimatePresence>
-                          </div>
-                        </div>
-                        <AnimatePresence>
-                          {(availabilityMessage || isChecking) && (
-                            <motion.div
-                              initial={{ opacity: 0, y: -5 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              exit={{ opacity: 0, y: -5 }}
-                              className="mt-2.5 flex items-center gap-2"
-                            >
-                              {isChecking && <IosSpinner className="w-3.5 h-3.5 text-gray-400" />}
-                              {!isChecking && availabilityMessage && (
-                                <p className={`text-[13px] font-bold ${isUsernameAvailable === false ? 'bg-rose-900 text-white p-2' : 'bg-black text-white p-2'}`}>
-                                  {availabilityMessage}
-                                </p>
-                              )}
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
-                      </div>
 
-                      {/* Password Field */}
-                      <div>
-                        <label className="block text-[13px] font-bold text-gray-900 mb-2">Password</label>
-                        <div className="relative flex items-center w-full">
-                          <input
-                            type={showPassword ? "text" : "password"}
-                            placeholder="Enter a strong password"
-                            value={password}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setPassword(val);
-                              setPasswordError(validatePassword(val));
-                            }}
-                            className={`w-full h-[52px] bg-[#fff] border ${passwordError ? 'border-red-400 focus:border-red-500' : 'border-black/5 focus:border-black/20'} rounded-[14px] px-4 pr-12 text-[14px] font-bold placeholder:font-medium text-gray-900 outline-none transition-colors placeholder:text-gray-400`}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowPassword(!showPassword)}
-                            className="absolute right-4 cursor-pointer text-black hover:opacity-70 transition-opacity"
-                          >
-                            {showPassword ? <FaEyeSlash className="text-[18px]" /> : <FaEye className="text-[18px]" />}
-                          </button>
-                        </div>
-                        <AnimatePresence>
-                          {passwordError && (
-                            <motion.div
-                              initial={{ opacity: 0, y: -5 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              exit={{ opacity: 0, y: -5 }}
-                              className="mt-2.5"
-                            >
-                              <p className="text-[13px] font-bold text-red-700">
-                                {passwordError}
-                              </p>
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
-                      </div>
-
-                      {/* Invite Pin Code Field */}
-                      <AnimatePresence>
-                        {domain === "@norest.in" && (
-                          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
-                            <label className="block text-[13px] font-bold text-gray-900 mb-2 mt-2">Invite Code</label>
-                            <div className="flex justify-between gap-1.5 sm:gap-2">
-                              {Array.from({ length: 8 }).map((_, i) => (
-                                <input
-                                  key={i}
-                                  ref={(el) => {
-                                    pinInputRefs.current[i] = el;
-                                  }}
-                                  type="text"
-                                  maxLength={1}
-                                  value={pinCode[i] || ""}
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    const newPin = pinCode.split("");
-                                    newPin[i] = val;
-                                    setPinCode(newPin.join(""));
-                                    if (val && i < 7) {
-                                      pinInputRefs.current[i + 1]?.focus();
-                                    }
-                                  }}
-                                  onKeyDown={(e) => {
-                                    if (e.key === "Backspace" && !pinCode[i] && i > 0) {
-                                      pinInputRefs.current[i - 1]?.focus();
-                                    }
-                                  }}
-                                  onPaste={(e) => {
-                                    e.preventDefault();
-                                    const pasted = e.clipboardData.getData("text").slice(0, 8);
-                                    setPinCode(pasted);
-                                    pinInputRefs.current[Math.max(0, Math.min(pasted.length - 1, 7))]?.focus();
-                                  }}
-                                  className="flex-1 w-full h-[52px] bg-transparent border-b-2 border-gray-300 text-center text-[20px] font-bold text-gray-900 outline-none focus:border-black transition-all rounded-none"
-                                />
-                              ))}
+                            {/* Step 1 Button - Reserve Username */}
+                            <div className="flex flex-col gap-3 mt-8 relative z-[60]">
+                              <button
+                                onClick={handleCheckAvailability}
+                                disabled={isChecking || isReserving || !username || !domain || isLoadingDomains || domainError !== "" || (() => {
+                                  const selectedDomainObj = domainsList.find(d => "@" + d.domain === domain);
+                                  return selectedDomainObj?.domain === "norest.in" && pinCode.length !== 8;
+                                })() || isUsernameAvailable === false}
+                                className="cursor-pointer w-full h-12 bg-black text-white font-semibold text-[15px] hover:bg-black/90 transition-colors rounded-full flex justify-center items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+                              >
+                                {(isChecking || isReserving) && <IosSpinner className="w-4 h-4 text-white" />}
+                                {isChecking ? "Checking availability..." : isReserving ? "Continue" : "Continue"}
+                              </button>
+                              <button
+                                onClick={() => router.push("/account/create/custom-domain/config")}
+                                className="cursor-pointer w-full h-12 bg-white border-2 border-gray-200 text-gray-700 font-semibold text-[15px] hover:border-gray-300 hover:bg-gray-50 transition-colors rounded-full"
+                              >
+                                Connect custom domain
+                              </button>
                             </div>
-                            <p className="text-[12px] text-gray-500 font-medium mt-2 leading-tight">
-                              Note: The <span className="text-black font-semibold">@norest.in</span> domain is invite-only and requires an 8-character code.
-                            </p>
                           </motion.div>
                         )}
                       </AnimatePresence>
 
-                      {/* Buttons */}
-                      <div className="flex flex-col gap-3 mt-6 relative z-[60]">
-                        <button
-                          onClick={selectedPlan ? handleFinalContinue : handleCheckAvailability}
-                          disabled={isChecking || !username || !password || passwordError !== "" || (domain === "@norest.in" && pinCode.length !== 8) || (showPlans && !selectedPlan) || isUsernameAvailable === false}
-                          className="cursor-pointer w-full h-[52px] bg-[#09090b] text-white font-semibold text-[15px] hover:bg-black transition-all rounded-[14px] flex justify-center items-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed"
-                        >
-                          {isChecking ? <IosSpinner className="w-[18px] h-[18px] text-white" /> : null}
-                          {isChecking ? "Checking availability..." : selectedPlan ? `Continue with ${selectedPlan.name}` : showPlans ? "Select a Plan to Continue" : "Continue & Select Plan"}
-                        </button>
-                        <button
-                          onClick={() => router.push("/account/create/custom-domain/config")}
-                          className="cursor-pointer w-full h-[52px] bg-[#f4f4f5] text-gray-800 font-semibold text-[15px] hover:bg-[#e4e4e7] transition-all rounded-[14px]"
-                        >
-                          Connect custom domain
-                        </button>
-                      </div>
+                      {/* Step 2: Display Name + Password (only shown after reservation) */}
+                      <AnimatePresence>
+                        {showFullForm && (
+                          <motion.div
+                            initial={{ opacity: 0, y: 10 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -10 }}
+                            className="flex flex-col gap-6"
+                          >
+                            {/* Reserved Email Display */}
+                           <div className="rounded-lg border border-gray-200 bg-white p-4">
+  <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_auto] sm:items-center">
+    {/* Registration Details */}
+    <div>
+      <p className="text-[12px] font-medium text-gray-500">
+        Complete your registration before your session expires.
+      </p>
+
+      <p className="mt-1 text-[16px] font-semibold text-gray-900">
+        {username}{domain}
+      </p>
+    </div>
+
+    {/* Timer */}
+    <div className="border-t border-gray-200 pt-3 sm:border-l sm:border-t-0 sm:pl-6 sm:pt-0 sm:text-right">
+      <p className="text-[12px] font-medium text-gray-500">
+        Time remaining
+      </p>
+
+      <p className="mt-1 text-[18px] font-bold tabular-nums text-gray-900">
+        {formatTime(timeLeft)}
+      </p>
+    </div>
+  </div>
+
+  {timerExpired && (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      className="mt-4 flex flex-col gap-2 border-t border-gray-200 pt-3 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <p className="text-[12px] font-medium text-gray-600">
+        Registration time expired. Please start again.
+      </p>
+
+      <button
+        onClick={() => {
+          setShowFullForm(false);
+          setTimerExpired(false);
+          setTimeLeft(300);
+          setReservationId("");
+        }}
+        className="w-fit text-[13px] font-semibold text-gray-900 hover:underline"
+      >
+        Start again
+      </button>
+    </motion.div>
+  )}
+</div>
+
+                            {/* Display Name Field */}
+                            <div>
+                              <div className="flex flex-col gap-2">
+                                <label className="text-[12px] font-medium text-gray-700">Display Name</label>
+                                <input
+                                  type="text"
+                                  placeholder="Enter your display name"
+                                  value={displayName}
+                                  onChange={(e) => setDisplayName(e.target.value)}
+                                  className="w-full h-14 bg-transparent border-b border-gray-200 focus:border-b-2 focus:border-blue-500 rounded-none px-0 py-2 text-[15px] font-medium placeholder:text-gray-400 text-gray-900 outline-none transition-all"
+                                />
+                              </div>
+                            </div>
+
+                            {/* Password Field */}
+                            <div>
+                              <div className="flex flex-col gap-2">
+                                <label className="text-[12px] font-medium text-gray-700">Password</label>
+                                <div className="relative">
+                                  <input
+                                    type={showPassword ? "text" : "password"}
+                                    placeholder="Enter a strong password"
+                                    value={password}
+                                    onChange={(e) => {
+                                      const val = e.target.value.replace(/\s/g, '');
+                                      setPassword(val);
+                                      setPasswordError(validatePassword(val));
+                                    }}
+                                    className={`w-full h-14 bg-transparent ${passwordError ? 'border-b-2 border-red-400 focus:border-red-500' : 'border-b border-gray-200 focus:border-b-2 focus:border-blue-500'} rounded-none px-0 pr-10 py-2 text-[15px] font-medium placeholder:text-gray-400 text-gray-900 outline-none transition-all`}
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowPassword(!showPassword)}
+                                    className="absolute right-0 top-1/2 -translate-y-1/2 cursor-pointer text-gray-400 hover:text-gray-600 transition-colors"
+                                  >
+                                    {showPassword ? <FaEyeSlash className="text-[18px]" /> : <FaEye className="text-[18px]" />}
+                                  </button>
+                                </div>
+                                <AnimatePresence>
+                                  {passwordError && (
+                                    <motion.div
+                                      initial={{ opacity: 0, y: -4 }}
+                                      animate={{ opacity: 1, y: 0 }}
+                                      exit={{ opacity: 0, y: -4 }}
+                                      className="mt-1"
+                                    >
+                                      <p className="text-[12px] font-medium text-red-600">
+                                        {passwordError}
+                                      </p>
+                                    </motion.div>
+                                  )}
+                                </AnimatePresence>
+                              </div>
+                            </div>
+
+                            {/* Step 2 Button - Continue to Registration */}
+                            <div className="flex flex-col gap-3 mt-8 relative z-[60]">
+                              <button
+                                onClick={handleFinalContinue}
+                                disabled={!password || !displayName || passwordError !== "" || timerExpired}
+                                className="cursor-pointer w-full h-12 bg-black text-white font-semibold text-[15px] hover:bg-black/90 transition-colors rounded-full flex justify-center items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+                              >
+                                {timerExpired ? "Time expired" : "Complete Registration"}
+                              </button>
+                              <button
+                                onClick={() => router.push("/account/create/custom-domain/config")}
+                                className="cursor-pointer w-full h-12 bg-white border-2 border-gray-200 text-gray-700 font-semibold text-[15px] hover:border-gray-300 hover:bg-gray-50 transition-colors rounded-full"
+                              >
+                                Connect custom domain
+                              </button>
+                            </div>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
                     </div>
                   </motion.div>
                 )}
@@ -495,190 +709,89 @@ export default function CreateAccount() {
             </motion.div>
           </div>
 
-          {/* Right Pane - Visuals & Gradient or Plan Selection */}
+          {/* Right Pane - Visuals & Gradient */}
           <div className="relative hidden w-[55%] lg:flex items-center justify-center m-3 ml-0 rounded-[24px] overflow-hidden">
-            <AnimatePresence mode="wait">
-              {!showPlans ? (
-                <motion.div
-                  key="visuals"
-                  initial={{ opacity: 0, x: 20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -20, scale: 0.95 }}
-                  transition={{ duration: 0.4 }}
-                  className="w-full h-full bg-gray-900 rounded-[24px] overflow-hidden relative flex items-center justify-center"
-                >
-                  {/* Background Image */}
-                  <div className="absolute inset-0 pointer-events-none overflow-hidden">
-                    <div
-                      className="absolute inset-[-5%] w-[110%] h-[110%] bg-cover bg-center blur-sm"
-                      style={{ backgroundImage: "url('https://plus.unsplash.com/premium_photo-1711987596276-330281dfa17f?w=900&auto=format&fit=crop&q=60&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MTgwfHxzY2VuZXJ5JTIwcGFpbnR8ZW58MHx8MHx8fDA%3D')" }}
-                    ></div>
-                    <div className="absolute inset-0 bg-black/70 mix-blend-overlay"></div>
+            <motion.div
+              initial={{ opacity: 0, x: 20 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.4 }}
+              className="w-full h-full bg-gray-900 rounded-[24px] overflow-hidden relative flex items-center justify-center"
+            >
+              {/* Background Image */}
+              <div className="absolute inset-0 pointer-events-none overflow-hidden">
+                <div
+                  className="absolute inset-[-5%] w-[110%] h-[110%] bg-cover bg-center blur-sm"
+                  style={{ backgroundImage: "url('https://plus.unsplash.com/premium_photo-1711987596276-330281dfa17f?w=900&auto=format&fit=crop&q=60&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MTgwfHxzY2VuZXJ5JTIwcGFpbnR8ZW58MHx8MHx8fDA%3D')" }}
+                ></div>
+                <div className="absolute inset-0 bg-black/70 mix-blend-overlay"></div>
+              </div>
+
+              <div className="relative z-10 w-full h-full flex flex-col items-center justify-between py-12">
+                {/* Top Badge */}
+                <div className="flex flex-col items-center mt-6">
+                  <div className="flex items-center gap-3 text-[26px] font-bold text-white">
+                    60K+ users worldwide
                   </div>
+                  <p className="text-[13px] text-white/80 font-medium max-w-[280px] text-center mt-2 leading-tight">
+                    A Norest Corporation product, seamlessly connecting thousands.
+                  </p>
+                </div>
 
-                  <div className="relative z-10 w-full h-full flex flex-col items-center justify-between py-12">
-                    {/* Top Badge */}
-                    <div className="flex flex-col items-center mt-6">
-                      <div className="flex items-center gap-3 text-[26px] font-bold text-white">
-                        60K+ users worldwide
+                {/* Center Feature Mockup */}
+                <div className="relative w-full flex-1 flex flex-col items-center justify-center my-6 px-8 lg:px-12 z-10">
+                  <motion.div
+                    initial={{ opacity: 0, y: 15 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.6, delay: 0.2 }}
+                    className="w-full text-center mb-8 max-w-[380px]"
+                  >
+                    <h2 className="text-[26px] font-bold text-white mb-4 tracking-tight">Never miss a follow-up</h2>
+                    <p className="text-[16px] text-white/80 leading-relaxed font-medium">
+                      Norest Mail automatically brings unanswered conversations back at the right time, so important replies never disappear inside your inbox.
+                    </p>
+                  </motion.div>
+
+                  {/* UI Mockup Card */}
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.95 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ duration: 0.6, delay: 0.4 }}
+                    className="w-full max-w-[380px] bg-white/20 backdrop-blur-md rounded-[24px] p-6 shadow-sm border border-white/30 relative z-10"
+                  >
+                    <div className="w-full bg-white rounded-[16px] shadow-[0_10px_40px_rgba(0,0,0,0.05)] p-6 relative border border-gray-100">
+                      <div className="flex items-center gap-2 mb-3">
+                        <div className="w-2 h-2 rounded-full bg-gray-800"></div>
+                        <span className="text-[14px] font-bold text-gray-900">Follow-up</span>
                       </div>
-                      <p className="text-[13px] text-white/80 font-medium max-w-[280px] text-center mt-2 leading-tight">
-                        A Norest Corporation product, seamlessly connecting thousands.
-                      </p>
-                    </div>
-
-                    {/* Center Feature Mockup */}
-                    <div className="relative w-full flex-1 flex flex-col items-center justify-center my-6 px-8 lg:px-12 z-10">
-                      <motion.div
-                        initial={{ opacity: 0, y: 15 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.6, delay: 0.2 }}
-                        className="w-full text-center mb-8 max-w-[380px]"
-                      >
-                        <h2 className="text-[26px] font-bold text-white mb-4 tracking-tight">Never miss a follow-up</h2>
-                        <p className="text-[16px] text-white/80 leading-relaxed font-medium">
-                          Norest Mail automatically brings unanswered conversations back at the right time, so important replies never disappear inside your inbox.
-                        </p>
-                      </motion.div>
-
-                      {/* UI Mockup Card */}
-                      <motion.div
-                        initial={{ opacity: 0, scale: 0.95 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        transition={{ duration: 0.6, delay: 0.4 }}
-                        className="w-full max-w-[380px] bg-white/20 backdrop-blur-md rounded-[24px] p-6 shadow-sm border border-white/30 relative z-10"
-                      >
-                        <div className="w-full bg-white rounded-[16px] shadow-[0_10px_40px_rgba(0,0,0,0.05)] p-6 relative border border-gray-100">
-                          <div className="flex items-center gap-2 mb-3">
-                            <div className="w-2 h-2 rounded-full bg-gray-800"></div>
-                            <span className="text-[14px] font-bold text-gray-900">Follow-up</span>
-                          </div>
-                          <h3 className="text-[20px] font-bold text-gray-800 mb-10">Partnership proposal</h3>
-                          {/* Floating 'Remind me' element */}
-                          <div className="absolute -bottom-6 left-6 right-6 bg-white rounded-[16px] shadow-[0_16px_50px_rgba(0,0,0,0.1)] p-4 flex items-center justify-between border border-gray-50 z-20">
-                            <span className="text-[16px] font-medium text-gray-800">Remind me</span>
-                            <div className="bg-[#f8f9fa] px-3 py-2 rounded-[10px] text-[13px] font-semibold text-gray-900 text-center leading-snug">
-                              Tomorrow,<br />9:00 AM
-                            </div>
-                          </div>
+                      <h3 className="text-[20px] font-bold text-gray-800 mb-10">Partnership proposal</h3>
+                      {/* Floating 'Remind me' element */}
+                      <div className="absolute -bottom-6 left-6 right-6 bg-white rounded-[16px] shadow-[0_16px_50px_rgba(0,0,0,0.1)] p-4 flex items-center justify-between border border-gray-50 z-20">
+                        <span className="text-[16px] font-medium text-gray-800">Remind me</span>
+                        <div className="bg-[#f8f9fa] px-3 py-2 rounded-[10px] text-[13px] font-semibold text-gray-900 text-center leading-snug">
+                          Tomorrow,<br />9:00 AM
                         </div>
-                      </motion.div>
-                    </div>
-
-                    {/* Bottom Stats */}
-                    <div className="flex gap-12 text-[18px] font-medium text-white/80 mb-6 z-10">
-                      <div className="flex flex-col items-center">
-                        <span className="text-[22px] font-bold text-white">40k+</span>
-                        <span className="text-[14px]">teams</span>
-                      </div>
-                      <div className="flex flex-col items-center">
-                        <span className="text-[22px] font-bold text-white">20k+</span>
-                        <span className="text-[14px]">individuals</span>
-                      </div>
-                      <div className="flex flex-col items-center">
-                        <span className="text-[22px] font-bold text-white">99%</span>
-                        <span className="text-[14px]">uptime</span>
                       </div>
                     </div>
+                  </motion.div>
+                </div>
+
+                {/* Bottom Stats */}
+                <div className="flex gap-12 text-[18px] font-medium text-white/80 mb-6 z-10">
+                  <div className="flex flex-col items-center">
+                    <span className="text-[22px] font-bold text-white">40k+</span>
+                    <span className="text-[14px]">teams</span>
                   </div>
-                </motion.div>
-              ) : (
-                <motion.div
-                  key="plans"
-                  initial={{ opacity: 0, x: 20, scale: 0.95 }}
-                  animate={{ opacity: 1, x: 0, scale: 1 }}
-                  transition={{ duration: 0.5, delay: 0.1 }}
-                  className="w-full h-full bg-[#000] rounded-[24px] border border-gray-700/50 p-6 flex flex-col"
-                >
-                  <div className="flex flex-col mb-4">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h2 className="text-[28px] font-bold text-white tracking-tight">Select your plan</h2>
-                        <p className="text-[14px] text-white font-medium">Choose a plan that scales with your needs.</p>
-                      </div>
-
-                      {/* Billing Toggle */}
-                      <div className="bg-[#1a1a1a] rounded-full p-1 flex items-center shrink-0 relative">
-                        <button
-                          onClick={() => setBillingCycle("monthly")}
-                          className={`relative z-10 px-4 py-1.5 text-[12px] font-bold rounded-full transition-colors ${billingCycle === "monthly" ? "text-black" : "text-gray-400 hover:text-white"}`}
-                        >
-                          Monthly
-                        </button>
-                        <button
-                          onClick={() => setBillingCycle("yearly")}
-                          className={`relative z-10 px-4 py-1.5 text-[12px] font-bold rounded-full transition-colors ${billingCycle === "yearly" ? "text-black" : "text-gray-400 hover:text-white"}`}
-                        >
-                          Yearly
-                        </button>
-                        <div
-                          className={`absolute top-1 bottom-1 w-[calc(50%-4px)] rounded-full bg-white shadow-sm transition-transform duration-300 ${billingCycle === "monthly" ? "translate-x-0 left-1" : "translate-x-full left-1"}`}
-                        ></div>
-                      </div>
-                    </div>
+                  <div className="flex flex-col items-center">
+                    <span className="text-[22px] font-bold text-white">20k+</span>
+                    <span className="text-[14px]">individuals</span>
                   </div>
-
-                  <div className="grid grid-cols-2 grid-rows-2 gap-5 w-full flex-1 min-h-0 overflow-y-auto custom-scrollbar mt-6 pb-4 px-1">
-                    {plans.map((plan, idx) => (
-                      <div
-                        key={plan.id}
-                        onClick={() => setSelectedPlan(plan)}
-                        className="bg-[#151515] rounded-[24px] flex flex-col overflow-hidden transition-all cursor-pointer shadow-sm hover:shadow-md hover:bg-[#1a1a1a]"
-                      >
-                        {/* Top Illustration Area */}
-                        <div className="h-[100px] bg-[#0a0a0a] relative p-5 flex flex-col justify-between">
-                          <div className="flex items-center justify-between">
-                            <h3 className="text-[14px] font-semibold text-white">{plan.name}</h3>
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedPlan(plan);
-                              }}
-                              className={`px-3 py-1.5 rounded-full cursor-pointer text-[11px] font-bold transition-colors ${selectedPlan?.id === plan.id
-                                ? 'bg-blue-700 text-white'
-                                : 'bg-white/10 text-white hover:bg-white/20'
-                                }`}
-                            >
-                              {selectedPlan?.id === plan.id ? 'Selected' : 'Select'}
-                            </button>
-                          </div>
-
-                          <div className="flex items-baseline gap-1 mt-auto">
-                            <span className={`font-semibold text-white tracking-tight ${plan.name === 'Enterprise' ? 'text-[20px]' : 'text-[24px]'}`}>
-                              {plan.name === 'Enterprise' ? 'Custom' : (billingCycle === 'monthly' ? `₹${plan.monthlyPrice / 100}` : `₹${plan.yearlyPrice / 100}`)}
-                            </span>
-                            {plan.name !== 'Enterprise' && <span className="text-[12px] font-medium text-gray-500">/ {billingCycle === 'monthly' ? 'mo' : 'yr'}</span>}
-                          </div>
-                        </div>
-
-                        {/* Content Area */}
-                        <div className="p-5 flex-1 flex flex-col bg-transparent">
-                          <ul className="grid grid-cols-2 gap-x-4 gap-y-2 flex-1 min-h-0 overflow-y-auto pr-1 content-start">
-                            {(plan.features || []).map((f: string, i: number) => {
-                              const isSpecial = f.startsWith("Everything in");
-                              return (
-                                <li key={i} className={`flex items-start gap-1.5 ${isSpecial ? 'col-span-2 mb-1 pb-1' : ''}`}>
-                                  {isSpecial ? (
-                                    <FaCheck className="mt-[2px] shrink-0 text-[10px] text-white" />
-                                  ) : (
-                                    <div className="mt-[2px] shrink-0 bg-[#2a2a2a] rounded-full p-[2px]">
-                                      <FaCheck className="text-[7px] text-white" />
-                                    </div>
-                                  )}
-                                  <span className={`${isSpecial ? 'text-[11px] font-semibold text-white' : 'text-[10px] text-white'} leading-tight`}>{f}</span>
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        </div>
-
-                      </div>
-                    ))}
+                  <div className="flex flex-col items-center">
+                    <span className="text-[22px] font-bold text-white">99%</span>
+                    <span className="text-[14px]">uptime</span>
                   </div>
-
-                </motion.div>
-              )}
-            </AnimatePresence>
+                </div>
+              </div>
+            </motion.div>
           </div>
         </div>
       </div>
