@@ -36,6 +36,11 @@ export function useMessages(folderKey: string) {
   const { folders, refreshFolders } = useMail();
   const [messages, setMessages] = useState<Email[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [pagination, setPagination] = useState({
+    hasMore: false,
+    nextCursor: null as string | null,
+    total: 0
+  });
 
   const loadMessages = useCallback(async () => {
     setIsLoading(true);
@@ -44,6 +49,7 @@ export function useMessages(folderKey: string) {
       if (!accessToken) {
         console.log('No access token available, setting empty messages');
         setMessages([]);
+        setPagination({ hasMore: false, nextCursor: null, total: 0 });
         setIsLoading(false);
         return;
       }
@@ -56,13 +62,20 @@ export function useMessages(folderKey: string) {
       if (response.success && response.data) {
         const convertedMessages = response.data.messages.map(convertApiMessageToEmail);
         setMessages(convertedMessages);
+        setPagination({
+          hasMore: response.meta.hasMore,
+          nextCursor: response.meta.nextCursor,
+          total: convertedMessages.length
+        });
       } else {
         console.log('API response unsuccessful, setting empty messages');
         setMessages([]);
+        setPagination({ hasMore: false, nextCursor: null, total: 0 });
       }
     } catch (err) {
       console.error("Failed to fetch messages for folder " + folderKey, err);
       setMessages([]);
+      setPagination({ hasMore: false, nextCursor: null, total: 0 });
     } finally {
       setIsLoading(false);
     }
@@ -135,6 +148,7 @@ export function useMessages(folderKey: string) {
   return {
     messages,
     isLoading,
+    pagination,
     markAsRead,
     markAsUnread,
     archiveMessages,

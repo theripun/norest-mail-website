@@ -13,9 +13,14 @@ import { useMessages } from "../hooks/useMessages";
 
 export default function InboxPage() {
   const { messages, isLoading, trashMessages, markAsRead, archiveMessages } = useMessages('inbox');
+  const { folders } = useMail();
   const { startTour } = useTour();
   const [selectedEmailId, setSelectedEmailId] = useState<string | null>(null);
   const [showWelcomeModal, setShowWelcomeModal] = useState(false);
+
+  // Get the inbox folder to access total count
+  const inboxFolder = folders.find(f => f.key === 'inbox');
+  const totalMessages = inboxFolder?.totalCount || 0;
 
   useEffect(() => {
     const WELCOME_KEY = 'norest_welcome_dismissed_at';
@@ -117,7 +122,11 @@ export default function InboxPage() {
           </div>
         </div>
         <div className="text-[13px] text-text-secondary font-medium">
-          {checkedIds.size > 0 ? `${checkedIds.size} selected` : '1-50 of 2,431'}
+          {checkedIds.size > 0 ? `${checkedIds.size} selected` : (
+            isLoading ? 'Loading...' : (
+              messages.length > 0 ? `1-${messages.length} of ${totalMessages}` : 'No messages'
+            )
+          )}
         </div>
       </div>
 
