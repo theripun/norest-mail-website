@@ -10,9 +10,19 @@ import clsx from "clsx";
 import { useMail } from "../context/MailContext";
 
 export default function ScheduledPage() {
-  const { scheduled, deleteEmail, toggleReadStatus } = useMail();
+  const { scheduled = [], deleteEmail, toggleReadStatus } = useMail();
   const [selectedEmailId, setSelectedEmailId] = useState<string | null>(null);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
+
+  // Transform API data to expected format
+  const transformedScheduled = (scheduled || []).map((email: any) => ({
+    id: email.id,
+    subject: email.subject,
+    senderName: email.from?.[0]?.name || email.from?.[0]?.email || 'Unknown',
+    date: new Date(email.receivedAt).toLocaleDateString(),
+    isUnread: !email.keywords?.$seen,
+    preview: email.preview
+  }));
 
   const handleToggleCheck = (id: string) => {
     const next = new Set(checkedIds);
@@ -22,14 +32,14 @@ export default function ScheduledPage() {
   };
 
   const handleToggleAll = () => {
-    if (checkedIds.size === scheduled.length) {
+    if (checkedIds.size === transformedScheduled.length) {
       setCheckedIds(new Set());
     } else {
-      setCheckedIds(new Set(scheduled.map((e: any) => e.id)));
+      setCheckedIds(new Set(transformedScheduled.map((e: any) => e.id)));
     }
   };
 
-  const selectedEmail = scheduled.find((e: any) => e.id === selectedEmailId) || null;
+  const selectedEmailIdForViewer = selectedEmailId;
 
   const handleDelete = (id: string) => {
     deleteEmail(id);
@@ -58,10 +68,10 @@ export default function ScheduledPage() {
                 checkedIds.size > 0 ? "bg-blue-600 border-blue-600" : "bg-transparent border-border-divider dark:border-white/20"
               )}
             >
-              {checkedIds.size > 0 && checkedIds.size < scheduled.length && (
+              {checkedIds.size > 0 && checkedIds.size < transformedScheduled.length && (
                 <div className="w-[7px] h-[2px] bg-white rounded-full" />
               )}
-              {checkedIds.size > 0 && checkedIds.size === scheduled.length && (
+              {checkedIds.size > 0 && checkedIds.size === transformedScheduled.length && (
                 <Check size={10} className="text-white" strokeWidth={4} />
               )}
             </div>
@@ -83,14 +93,14 @@ export default function ScheduledPage() {
           </div>
         </div>
         <div className="text-[13px] text-text-secondary font-medium">
-          {checkedIds.size > 0 ? `${checkedIds.size} selected` : `0 of ${scheduled.length}`}
+          {checkedIds.size > 0 ? `${checkedIds.size} selected` : `0 of ${transformedScheduled.length}`}
         </div>
       </div>
 
       {/* Main Content Area */}
       <div className="flex flex-1 overflow-hidden relative z-10">
         <MessageList
-          emails={scheduled}
+          emails={transformedScheduled}
           selectedId={selectedEmailId}
           onSelect={(id) => setSelectedEmailId(id)}
           checkedIds={checkedIds}
@@ -108,7 +118,7 @@ export default function ScheduledPage() {
               transition={{ type: "spring", stiffness: 300, damping: 30 }}
               className="absolute top-0 right-0 bottom-0 w-[calc(100%-380px)] z-20 shadow-2xl border-l border-border-divider overflow-hidden"
             >
-              <MessageViewer email={selectedEmail} folder="scheduled" onClose={() => setSelectedEmailId(null)} />
+              <MessageViewer emailId={selectedEmailIdForViewer || undefined} folder="scheduled" onClose={() => setSelectedEmailId(null)} />
             </motion.div>
           )}
         </AnimatePresence>

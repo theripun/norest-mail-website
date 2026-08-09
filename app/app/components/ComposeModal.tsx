@@ -17,9 +17,6 @@ import Placeholder from '@tiptap/extension-placeholder';
 import { FontSize } from './FontSize';
 import { CloudStorageModal } from './CloudStorageModal';
 
-// API base URL
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8001';
-
 export type ComposeAction = "new" | "reply" | "replyAll" | "forward" | "editAsNew" | "draft";
 
 export function ComposeModal({ isOpen, onClose, action = "new", initialData }: { isOpen: boolean; onClose: () => void; action?: ComposeAction; initialData?: any }) {
@@ -118,135 +115,56 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
     }
   }, [isOpen, action, initialData]);
 
-  // Fetch identities from backend
+  // Mock identities fetch
   const fetchIdentities = async () => {
     setIdentitiesLoading(true);
     setIdentitiesError(null);
     
     try {
-      const token = localStorage.getItem('token');
-      if (!token) {
-        throw new Error('No authentication token. Please log in again.');
-      }
-
-      const response = await fetch(`${API_BASE}/api/v1/mail/identities`, {
-        method: 'GET',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-      });
-
-      if (response.status === 401) {
-        throw new Error('Session expired. Please log in again.');
-      }
-
-      if (!response.ok) {
-        throw new Error(`Failed to fetch identities: ${response.status}`);
-      }
-
-      const data = await response.json();
-      setIdentities(data.identities || []);
+      // Mock implementation - no API call
+      await new Promise(resolve => setTimeout(resolve, 300));
       
-      // Set default from account
-      const defaultIdentity = data.identities?.find((id: any) => id.isDefault) || data.identities?.[0];
-      if (defaultIdentity) {
-        setFromAccount({
-          name: defaultIdentity.displayName || defaultIdentity.email.split('@')[0],
-          email: defaultIdentity.email
-        });
-      }
+      const mockIdentities = [
+        { id: '1', email: 'hello@theripun.com', displayName: 'Ripun', type: 'primary', isDefault: true },
+        { id: '2', email: 'ripun@norest.in', displayName: 'Ripun Norest', type: 'alias', isDefault: false },
+      ];
+      
+      setIdentities(mockIdentities);
+      setFromAccount({ name: 'Ripun', email: 'hello@theripun.com' });
     } catch (error) {
       console.error('Failed to fetch identities:', error);
       const errorMessage = error instanceof Error ? error.message : 'Failed to load identities';
       setIdentitiesError(errorMessage);
       setSendError(errorMessage);
-      // Fallback to mock data if API fails
       setFromAccount({ name: 'Ripun', email: 'hello@theripun.com' });
     } finally {
       setIdentitiesLoading(false);
     }
   };
 
-  // Initialize compose state from backend
+  // Mock initialize compose
   const initializeCompose = async () => {
     if (!isOpen || action === 'new') return;
 
     try {
-      const token = localStorage.getItem('token');
-      if (!token) {
-        throw new Error('No authentication token. Please log in again.');
-      }
-
-      const modeMap: Record<string, string> = {
-        'reply': 'reply',
-        'replyAll': 'reply_all',
-        'forward': 'forward',
-        'editAsNew': 'edit_as_new',
-        'draft': 'new',
-      };
-
-      const payload: any = {
-        mode: modeMap[action] || 'new',
-      };
-
-      if (initialData?.messageId) {
-        payload.messageId = initialData.messageId;
-      }
-
-      const response = await fetch(`${API_BASE}/api/v1/mail/compose/initialize`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-      });
-
-      if (response.status === 401) {
-        throw new Error('Session expired. Please log in again.');
-      }
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || `Failed to initialize compose: ${response.status}`);
-      }
-
-      const data = await response.json();
-
-      // Hydrate modal from backend response
-      setToInput(data.recipients.to.join(', ') || '');
-      setCcInput(data.recipients.cc.join(', ') || '');
-      setBccInput(data.recipients.bcc.join(', ') || '');
-      setSubjectInput(data.subject || '');
+      // Mock implementation - no API call
+      await new Promise(resolve => setTimeout(resolve, 300));
       
-      // Set body from backend
-      if (data.body.html && editor) {
-        editor.commands.setContent(data.body.html);
+      // Set basic compose state from initialData
+      if (initialData) {
+        setToInput(initialData.to || '');
+        setCcInput(initialData.cc || '');
+        setBccInput(initialData.bcc || '');
+        setSubjectInput(initialData.subject || '');
+        
+        if (initialData.body && editor) {
+          editor.commands.setContent(initialData.body);
+        }
       }
-
-      // Set attachments from backend
-      if (data.attachments && data.attachments.length > 0) {
-        setAttachments(data.attachments.map((att: any) => ({
-          name: att.filename,
-          url: '#',
-          uploadId: att.uploadId || att.id,
-          size: att.size,
-          mimeType: att.mimeType
-        })));
-      }
-
-      // Set draft ID if exists
-      if (data.threading?.originalMessageId && action === 'draft') {
-        setDraftId(data.threading.originalMessageId);
-      }
-
     } catch (error) {
       console.error('Failed to initialize compose:', error);
       const errorMessage = error instanceof Error ? error.message : 'Failed to initialize compose';
       setSendError(errorMessage);
-      // Fallback to existing logic if backend fails
-      console.warn('Falling back to frontend compose initialization');
     }
   };
 
@@ -285,29 +203,6 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
     content: '',
   });
 
-  // Debounced autosave
-  const debouncedSaveDraft = useCallback(() => {
-    if (autosaveTimeoutRef.current) {
-      clearTimeout(autosaveTimeoutRef.current);
-    }
-    
-    autosaveTimeoutRef.current = setTimeout(() => {
-      saveDraft();
-    }, 2000); // 2 second debounce
-  }, [toInput, ccInput, bccInput, subjectInput, attachments, editor]);
-
-  // Trigger autosave on content changes
-  useEffect(() => {
-    if (isOpen) {
-      debouncedSaveDraft();
-    }
-    
-    return () => {
-      if (autosaveTimeoutRef.current) {
-        clearTimeout(autosaveTimeoutRef.current);
-      }
-    };
-  }, [toInput, ccInput, bccInput, subjectInput, attachments, editor?.getHTML(), isOpen, debouncedSaveDraft]);
   useEffect(() => {
     if (!editor || !isOpen) return;
 
@@ -328,49 +223,15 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
     if (!isOpen) return;
     
     try {
-      const token = localStorage.getItem('token');
-      if (!token) return;
-
-      const to = toInput.split(',').map(e => e.trim()).filter(Boolean);
-      const cc = ccInput.split(',').map(e => e.trim()).filter(Boolean);
-      const bcc = bccInput.split(',').map(e => e.trim()).filter(Boolean);
-
-      const payload = {
-        recipientsTo: to,
-        recipientsCc: cc.length > 0 ? cc : undefined,
-        recipientsBcc: bcc.length > 0 ? bcc : undefined,
-        subject: subjectInput,
-        bodyHtml: editor?.getHTML(),
-        bodyText: editor?.getText() || '',
-        inReplyTo: initialData?.threading?.inReplyTo,
-        references: initialData?.threading?.references,
-      };
-
-      const endpoint = draftId ? `/api/v1/mail/messages/${draftId}` : '/api/v1/mail/messages/draft';
-      const method = draftId ? 'PUT' : 'POST';
-
-      const response = await fetch(`${API_BASE}${endpoint}`, {
-        method: method,
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify(payload)
-      });
-
-      if (response.status === 401) {
-        throw new Error('Session expired. Please log in again.');
+      // Mock implementation - no API call
+      await new Promise(resolve => setTimeout(resolve, 300));
+      
+      // Simulate draft ID generation
+      if (!draftId) {
+        setDraftId('draft-' + Date.now());
       }
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || `Draft save failed: ${response.status}`);
-      }
-
-      const data = await response.json();
-      setDraftId(data.id || data.messageId);
       setLastSaved(new Date());
-      console.log('[Draft] Saved successfully:', data.id || data.messageId);
+      console.log('[Draft] Saved successfully (mock):', draftId);
     } catch (error) {
       console.error('[Draft] Save failed:', error);
       setSendError(error instanceof Error ? error.message : 'Failed to save draft');
@@ -407,9 +268,6 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
     setSendError(null);
 
     try {
-      const token = localStorage.getItem('token');
-      if (!token) throw new Error('No authentication token');
-
       const to = toInput.split(',').map(e => e.trim()).filter(Boolean);
       const cc = ccInput.split(',').map(e => e.trim()).filter(Boolean);
       const bcc = bccInput.split(',').map(e => e.trim()).filter(Boolean);
@@ -422,43 +280,10 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
         throw new Error('Subject is required');
       }
 
-      const payload = {
-        recipientsTo: to,
-        recipientsCc: cc.length > 0 ? cc : undefined,
-        recipientsBcc: bcc.length > 0 ? bcc : undefined,
-        subject: subjectInput,
-        bodyHtml: editor?.getHTML(),
-        bodyText: editor?.getText() || '',
-        inReplyTo: initialData?.threading?.inReplyTo,
-        references: initialData?.threading?.references,
-      };
-
-      const response = await fetch(`${API_BASE}/api/v1/mail/messages/send`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify(payload)
-      });
-
-      if (response.status === 401) {
-        throw new Error('Session expired. Please log in again.');
-      }
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || `Send failed: ${response.status}`);
-      }
-
-      if (response.ok) {
-        const data = await response.json();
-        console.log('[Send] Message queued successfully:', data);
-        onClose();
-      } else {
-        const error = await response.json();
-        throw new Error(error.error || 'Failed to send message');
-      }
+      // Mock implementation - no API call
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      console.log('[Send] Message queued successfully (mock)');
+      onClose();
     } catch (error: any) {
       console.error('[Send] Failed:', error);
       setSendError(error.message);
@@ -468,61 +293,26 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
   };
 
   const discardDraft = async () => {
-    if (draftId) {
-      try {
-        const token = localStorage.getItem('token');
-        if (!token) return;
-
-        await fetch(`${API_BASE}/drafts/${draftId}`, {
-          method: 'DELETE',
-          headers: {
-            'Authorization': `Bearer ${token}`
-          }
-        });
-      } catch (error) {
-        console.error('[Discard] Failed to delete draft:', error);
-      }
-    }
+    // Mock implementation - no API call
+    console.log('[Discard] Draft discarded (mock):', draftId);
     onClose();
   };
 
   const handleFileUpload = async (file: File) => {
     try {
-      const token = localStorage.getItem('token');
-      if (!token) throw new Error('No authentication token');
-
-      // Create a temporary message ID for attachment upload
-      // In production, this would be the actual draft ID
-      const tempMessageId = draftId || 'temp-' + Date.now();
-
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('messageId', tempMessageId);
-
-      const response = await fetch(`${API_BASE}/api/v1/attachments/upload`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        },
-        body: formData
+      // Mock implementation - no API call
+      await new Promise(resolve => setTimeout(resolve, 500));
+      
+      setAttachments(prev => {
+        const total = [...prev, { 
+          name: file.name, 
+          url: '#', 
+          uploadId: 'upload-' + Date.now(),
+          size: file.size,
+          mimeType: file.type
+        }];
+        return total.slice(0, 10);
       });
-
-      if (response.ok) {
-        const data = await response.json();
-        setAttachments(prev => {
-          const total = [...prev, { 
-            name: data.filename, 
-            url: '#', 
-            uploadId: data.id,
-            size: data.sizeBytes,
-            mimeType: data.contentType
-          }];
-          return total.slice(0, 10);
-        });
-      } else {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Failed to upload file');
-      }
     } catch (error) {
       console.error('[Upload] Failed:', error);
       setSendError(error instanceof Error ? error.message : 'Failed to upload file');

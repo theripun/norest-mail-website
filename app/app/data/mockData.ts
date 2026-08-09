@@ -20,6 +20,7 @@ export type Email = {
   isUnread: boolean;
   isStarred: boolean;
   isOfficial?: boolean;
+  hasAttachment?: boolean;
   thread?: ThreadMessage[];
   deliveryStatus?: 'Sent' | 'Delivered' | 'Opened' | 'Replied';
   scheduledTime?: string;
@@ -227,10 +228,51 @@ export const MOCK_SCHEDULED: Email[] = [
 ];
 
 export const MOCK_ARCHIVE: Email[] = [];
+export const MOCK_ARCHIVED: Email[] = [];
 export const MOCK_SPAM: Email[] = [];
 export const MOCK_TRASH: Email[] = [];
-export const MOCK_NEWSLETTERS: Email[] = [];
-export const MOCK_NOTIFICATIONS: Email[] = [];
+export const MOCK_NEWSLETTERS: Email[] = [
+  {
+    id: "nl1",
+    senderName: "Tech Weekly",
+    senderEmail: "news@techweekly.com",
+    recipientEmail: "ripun@norest.in",
+    subject: "This Week in Tech",
+    snippet: "The latest technology news and updates from around the web.",
+    body: "The latest technology news and updates from around the web...",
+    date: "Today",
+    isUnread: true,
+    isStarred: false,
+  }
+];
+export const MOCK_NEWSLETTER: Email[] = [
+  {
+    id: "nl1",
+    senderName: "Tech Weekly",
+    senderEmail: "news@techweekly.com",
+    recipientEmail: "ripun@norest.in",
+    subject: "This Week in Tech",
+    snippet: "The latest technology news and updates from around the web.",
+    body: "The latest technology news and updates from around the web...",
+    date: "Today",
+    isUnread: true,
+    isStarred: false,
+  }
+];
+export const MOCK_NOTIFICATIONS: Email[] = [
+  {
+    id: "not1",
+    senderName: "GitHub",
+    senderEmail: "notifications@github.com",
+    recipientEmail: "ripun@norest.in",
+    subject: "New pull request in your repository",
+    snippet: "A new pull request has been opened in your repository.",
+    body: "A new pull request has been opened in your repository...",
+    date: "Today",
+    isUnread: true,
+    isStarred: false,
+  }
+];
 
 export const MOCK_SUBSCRIPTIONS: Email[] = [
   {

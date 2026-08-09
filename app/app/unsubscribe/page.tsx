@@ -14,6 +14,16 @@ export default function UnsubscribePage() {
   const [selectedEmailId, setSelectedEmailId] = useState<string | null>(null);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
 
+  // Transform API data to expected format
+  const transformedSubscriptions = (subscriptions || []).map((email: any) => ({
+    id: email.id,
+    subject: email.subject,
+    senderName: email.from?.[0]?.name || email.from?.[0]?.email || 'Unknown',
+    date: new Date(email.receivedAt).toLocaleDateString(),
+    isUnread: !email.keywords?.$seen,
+    preview: email.preview
+  }));
+
   const handleToggleCheck = (id: string) => {
     const next = new Set(checkedIds);
     if (next.has(id)) next.delete(id);
@@ -22,14 +32,14 @@ export default function UnsubscribePage() {
   };
 
   const handleToggleAll = () => {
-    if (checkedIds.size === subscriptions.length) {
+    if (checkedIds.size === transformedSubscriptions.length) {
       setCheckedIds(new Set());
     } else {
-      setCheckedIds(new Set(subscriptions.map((e: any) => e.id)));
+      setCheckedIds(new Set(transformedSubscriptions.map((e: any) => e.id)));
     }
   };
 
-  const selectedEmail = subscriptions.find((e: any) => e.id === selectedEmailId) || null;
+  const selectedEmailIdForViewer = selectedEmailId;
 
   const handleDelete = (id: string) => {
     deleteEmail(id);
@@ -58,10 +68,10 @@ export default function UnsubscribePage() {
                 checkedIds.size > 0 ? "bg-blue-600 border-blue-600" : "bg-transparent border-border-divider dark:border-white/20"
               )}
             >
-              {checkedIds.size > 0 && checkedIds.size < subscriptions.length && (
+              {checkedIds.size > 0 && checkedIds.size < transformedSubscriptions.length && (
                 <div className="w-[7px] h-[2px] bg-white rounded-full" />
               )}
-              {checkedIds.size > 0 && checkedIds.size === subscriptions.length && (
+              {checkedIds.size > 0 && checkedIds.size === transformedSubscriptions.length && (
                 <Check size={10} className="text-white" strokeWidth={4} />
               )}
             </div>
@@ -83,14 +93,14 @@ export default function UnsubscribePage() {
           </div>
         </div>
         <div className="text-[13px] text-text-secondary font-medium">
-          {checkedIds.size > 0 ? `${checkedIds.size} selected` : `0 of ${subscriptions.length}`}
+          {checkedIds.size > 0 ? `${checkedIds.size} selected` : `0 of ${transformedSubscriptions.length}`}
         </div>
       </div>
 
       {/* Main Content Area */}
       <div className="flex flex-1 overflow-hidden relative z-10">
         <MessageList
-          emails={subscriptions}
+          emails={transformedSubscriptions}
           selectedId={selectedEmailId}
           onSelect={(id) => setSelectedEmailId(id)}
           checkedIds={checkedIds}
@@ -108,7 +118,7 @@ export default function UnsubscribePage() {
               transition={{ type: "spring", stiffness: 300, damping: 30 }}
               className="absolute top-0 right-0 bottom-0 w-[calc(100%-380px)] z-20 shadow-2xl border-l border-border-divider overflow-hidden"
             >
-              <MessageViewer email={selectedEmail} folder="subscriptions" onClose={() => setSelectedEmailId(null)} />
+              <MessageViewer emailId={selectedEmailIdForViewer || undefined} folder="subscriptions" onClose={() => setSelectedEmailId(null)} />
             </motion.div>
           )}
         </AnimatePresence>

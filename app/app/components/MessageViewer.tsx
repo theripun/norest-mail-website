@@ -1,6 +1,6 @@
 "use client";
 
-import { Reply, Forward, Smile, MoreHorizontal, MessageSquare, Tag, Star, Settings, ChevronDown, X, BadgeCheck, ReplyAll, Edit2, Paperclip, Image as ImageIcon, AlertTriangle, Send, RefreshCw, Trash2, CheckCircle2, Clock, CheckCheck, Eye } from "lucide-react";
+import { Reply, Forward, Smile, MoreHorizontal, MessageSquare, Tag, Star, Settings, ChevronDown, X, BadgeCheck, ReplyAll, Edit2, Paperclip, Image as ImageIcon, AlertTriangle, Send, RefreshCw, Trash2, CheckCircle2, Clock, CheckCheck, Eye, Loader2 } from "lucide-react";
 import { Email } from "../data/mockData";
 import clsx from "clsx";
 import { useState, useEffect } from "react";
@@ -8,17 +8,47 @@ import { useCompose } from "../context/ComposeContext";
 import { FileViewerModal, Attachment } from "./FileViewerModal";
 import { TranscriptDownloader } from "./TranscriptDownloader";
 
-export function MessageViewer({ email, folder = 'inbox', onClose }: { email: Email | null; folder?: string; onClose?: () => void }) {
+export function MessageViewer({ email: initialEmail, emailId, folder = 'inbox', onClose, onRead }: { email?: Email | null; emailId?: string; folder?: string; onClose?: () => void; onRead?: () => void }) {
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [viewerFile, setViewerFile] = useState<Attachment | null>(null);
   const { openCompose } = useCompose();
+
+  const [apiEmail, setApiEmail] = useState<Email | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    async function loadMessage() {
+      if (!emailId) return;
+      setIsLoading(true);
+      try {
+        // Mock implementation - use initialEmail if provided
+        if (initialEmail) {
+          setApiEmail(initialEmail);
+          
+          // Mark as read in background (mock)
+          if (initialEmail.isUnread && onRead) {
+            onRead();
+          }
+        } else {
+          console.warn("No initial email data provided for emailId:", emailId);
+        }
+      } catch (err) {
+        console.error("Failed to load message:", err);
+      } finally {
+        setIsLoading(false);
+      }
+    }
+    loadMessage();
+  }, [emailId, initialEmail, onRead]);
+
+  const email = apiEmail || initialEmail;
 
   const fullThreadBody = email?.thread
     ? email.thread.map(t => `<p>On ${t.date} ${t.senderName} wrote:</p><blockquote>${t.body}</blockquote>`).join('<br>')
     : email?.body;
 
   useEffect(() => {
-    if (email?.thread) {
+    if (email?.thread && email.thread.length > 0) {
       setExpandedIds(new Set([email.thread[email.thread.length - 1].id]));
     } else {
       setExpandedIds(new Set());
@@ -31,6 +61,13 @@ export function MessageViewer({ email, folder = 'inbox', onClose }: { email: Ema
     else next.add(id);
     setExpandedIds(next);
   };
+  if (isLoading && !email) {
+    return (
+      <div className="flex-1 h-full bg-bg-panel flex items-center justify-center z-10 relative">
+        <Loader2 className="w-8 h-8 text-blue-500 animate-spin" />
+      </div>
+    );
+  }
   if (!email) {
     return null;
   }
@@ -53,20 +90,20 @@ export function MessageViewer({ email, folder = 'inbox', onClose }: { email: Ema
 
         {/* Contextual Banners */}
         {folder === 'spam' && (
-          <div className="mb-6 p-4 rounded-xl bg-orange-50 dark:bg-orange-950/30 border border-orange-200 dark:border-orange-900/50 flex items-start gap-3">
-            <AlertTriangle className="text-orange-500 shrink-0 mt-0.5" size={18} />
+          <div className="mb-6 p-4 mt-16 rounded-none bg-blue-700 dark:bg-blue-700 border border-blue-200 dark:border-blue-900/50 flex items-start gap-3">
+            <AlertTriangle className="text-white dark:text-white shrink-0 mt-0.5" size={18} />
             <div className="flex flex-col">
-              <span className="text-[14px] font-semibold text-orange-800 dark:text-orange-300">Potential spam.</span>
-              <span className="text-[13px] text-orange-700 dark:text-orange-400/80 mt-0.5">Be careful with links and attachments. Messages in Spam are automatically deleted after 30 days.</span>
+              <span className="text-[14px] font-semibold text-white dark:text-white">Potential spam.</span>
+              <span className="text-[13px] text-white dark:text-white mt-0.5">Be careful with links and attachments. Messages in Spam are automatically deleted after 30 days.</span>
             </div>
           </div>
         )}
         {folder === 'trash' && (
-          <div className="mb-6 p-4 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 flex items-start gap-3">
-            <Trash2 className="text-red-500 shrink-0 mt-0.5" size={18} />
+          <div className="mb-6 p-4 mt-16 rounded-none bg-blue-700 dark:bg-blue-700 border border-blue-200 dark:border-blue-900/50 flex items-start gap-3">
+            <Trash2 className="text-white dark:text-white shrink-0 mt-0.5" size={18} />
             <div className="flex flex-col">
-              <span className="text-[14px] font-semibold text-red-800 dark:text-red-300">Deleted Message</span>
-              <span className="text-[13px] text-red-700 dark:text-red-400/80 mt-0.5">Deleted emails are permanently removed after 30 days. {email.deletionDate && `Deleted on ${new Date(email.deletionDate).toLocaleDateString()}`}</span>
+              <span className="text-[14px] font-semibold text-white dark:text-white">Deleted Message</span>
+              <span className="text-[13px] text-white dark:text-white mt-0.5">Deleted emails are permanently removed after 30 days. {email.deletionDate && `Deleted on ${new Date(email.deletionDate).toLocaleDateString()}`}</span>
             </div>
           </div>
         )}

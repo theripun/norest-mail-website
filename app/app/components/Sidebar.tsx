@@ -5,22 +5,24 @@ import {
   Pin, Send, File, Users, Info, MessageSquare,
   Tag, MessageCircle, AlertCircle, Trash2, Settings, Mail,
   Archive, FileText, XCircle, Bell, Newspaper, UploadCloud,
-  FileWarning,
-  Triangle
+  FileWarning, ShieldAlert, BadgeMinus,
+  Triangle,
+  Square
 } from "lucide-react";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import clsx from "clsx";
 import { useCompose } from "../context/ComposeContext";
 import { useMail } from "../context/MailContext";
+import { MailFolder } from "../context/MailContext";
 
 export function Sidebar() {
   const pathname = usePathname();
   const { openCompose } = useCompose();
-  const { unreadInboxCount } = useMail();
+  const { unreadInboxCount, folders, labels } = useMail();
 
-  const isActive = (name: string) => pathname === `/app/${name.toLowerCase()}`;
+  const isActive = (name: string) => name ? pathname === `/app/${name.toLowerCase()}` : false;
 
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [selectedOrg, setSelectedOrg] = useState({
@@ -36,6 +38,8 @@ export function Sidebar() {
 
   const [isFoldersOpen, setIsFoldersOpen] = useState(true);
   const [isLabelsOpen, setIsLabelsOpen] = useState(true);
+
+  const isLoadingFolders = folders.length === 0;
 
   if (pathname.startsWith('/app/settings')) {
     const settingsGroups = [
@@ -148,27 +152,74 @@ export function Sidebar() {
     );
   }
 
-  const PRIMARY_FOLDERS = [
-    { name: "Inbox", count: unreadInboxCount, icon: Inbox },
-    { name: "Drafts", count: 14, icon: File },
-    { name: "Sent", count: null, icon: Send },
-    { name: "Scheduled", count: null, icon: Clock },
-    { name: "Archive", count: null, icon: Archive },
-    { name: "Spam", count: null, icon: AlertCircle },
-    { name: "Trash", count: null, icon: Trash2 },
-    { name: "Newsletter", count: null, icon: Newspaper },
-    { name: "Notifications", count: null, icon: Bell },
-    { name: "Unsubscribe", count: null, icon: Triangle }
-  ];
+  const folderIcons: Record<string, any> = {
+    inbox: Inbox,
+    sent: Send,
+    send: Send,
+    drafts: File,
+    trash: Trash2,
+    junk: AlertCircle,
+    spam: ShieldAlert,
+    'shield-alert': ShieldAlert,
+    archive: Archive,
+    clock: Clock,
+    newspaper: Newspaper,
+    bell: Bell,
+    'badge-minus': BadgeMinus,
+    starred: Star,
+    important: Triangle,
+    folder: Square
+  };
 
-  const LABELS = [
-    { name: "Work", color: "bg-black dark:bg-white" },
-    { name: "Personal", color: "bg-black dark:bg-white" },
-  ];
+  const getIconForFolder = (iconKey: string) => {
+    return folderIcons[iconKey] || Square;
+  };
 
   if (pathname.startsWith('/app/calendar')) {
     return null;
   }
+
+  const renderFolder = (folder: MailFolder, depth = 0) => {
+    const Icon = getIconForFolder(folder.icon);
+    const isSelected = isActive(folder.key);
+    const count = folder.key === 'inbox' ? unreadInboxCount : (folder.unreadCount > 0 ? folder.unreadCount : null);
+
+    return (
+      <div key={folder.id} className="w-full">
+        <Link
+          href={`/app/${folder.key}`}
+          className={clsx(
+            "w-full flex items-center justify-between py-1.5 rounded-md transition-colors group",
+            depth === 0 ? "px-2" : "pr-2",
+            isSelected ? "bg-black/5 dark:bg-white/5" : "hover:bg-black/5 dark:hover:bg-white/5"
+          )}
+          style={{ paddingLeft: depth > 0 ? `${depth * 16 + 8}px` : undefined }}
+        >
+          <div className="flex items-center gap-2.5">
+            <Icon
+              size={14}
+              className={clsx(
+                isSelected ? "text-black dark:text-white fill-black dark:fill-white" : "text-text-secondary group-hover:text-text-primary fill-none group-hover:fill-black/10 dark:group-hover:fill-white/10"
+              )}
+            />
+            <span className={clsx("text-[13px]", isSelected ? "text-black dark:text-white font-semibold" : "text-text-secondary group-hover:text-text-primary font-medium")}>
+              {folder.name}
+            </span>
+          </div>
+          {count !== null && count !== 0 && (
+            <span className={clsx("text-[12px]", isSelected ? "text-black dark:text-white font-semibold" : "text-text-tertiary font-medium")}>
+              {count}
+            </span>
+          )}
+        </Link>
+        {folder.children && folder.children.length > 0 && (
+          <div className="flex flex-col w-full">
+            {folder.children.map(child => renderFolder(child, depth + 1))}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="w-[220px] h-full bg-bg-main border-r-2 border-border-divider flex flex-col shrink-0 overflow-y-auto no-scrollbar pb-6 z-10 transition-colors">
@@ -198,32 +249,13 @@ export function Sidebar() {
 
           {isFoldersOpen && (
             <div className="flex flex-col gap-[1px] mt-1">
-              {PRIMARY_FOLDERS.map((folder) => {
-                const Icon = folder.icon;
-                const isSelected = isActive(folder.name);
-                return (
-                  <Link
-                    key={folder.name}
-                    href={`/app/${folder.name.toLowerCase()}`}
-                    className={clsx(
-                      "w-full flex items-center justify-between px-2 py-1.5 rounded-md transition-colors group",
-                      isSelected ? "bg-black/5 dark:bg-white/5" : "hover:bg-black/5 dark:hover:bg-white/5"
-                    )}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Icon size={14} fill="currentColor" className={isSelected ? "text-text-primary" : "text-text-secondary group-hover:text-text-primary"} />
-                      <span className={clsx("text-[13px]", isSelected ? "text-text-primary font-semibold" : "text-text-secondary group-hover:text-text-primary font-medium")}>
-                        {folder.name}
-                      </span>
-                    </div>
-                    {folder.count !== null && (
-                      <span className={clsx("text-[12px]", isSelected ? "text-text-secondary font-semibold" : "text-text-tertiary font-medium")}>
-                        {folder.count}
-                      </span>
-                    )}
-                  </Link>
-                );
-              })}
+              {folders.length === 0 && !isLoadingFolders && (
+                <div className="px-2 py-1.5 text-[12px] text-text-tertiary">No folders found</div>
+              )}
+              {isLoadingFolders && (
+                <div className="px-2 py-1.5 text-[12px] text-text-tertiary animate-pulse">Loading folders...</div>
+              )}
+              {folders.map(folder => renderFolder(folder, 0))}
             </div>
           )}
         </div>
@@ -242,11 +274,11 @@ export function Sidebar() {
 
           {isLabelsOpen && (
             <div className="flex flex-col gap-[1px] mt-1">
-              {LABELS.map((label) => {
+              {labels.map((label) => {
                 const isSelected = pathname === `/app/labels/${label.name.toLowerCase()}`;
                 return (
                   <Link
-                    key={label.name}
+                    key={label.id}
                     href={`/app/labels/${label.name.toLowerCase()}`}
                     className={clsx(
                       "w-full flex items-center justify-between px-2 py-1.5 rounded-md transition-colors group",
@@ -254,7 +286,7 @@ export function Sidebar() {
                     )}
                   >
                     <div className="flex items-center gap-2.5">
-                      <div className={clsx("w-2 h-2 rounded-none", label.color)}></div>
+                      <div className="w-2 h-2 rounded-none" style={{ backgroundColor: label.color }}></div>
                       <span className={clsx("text-[13px]", isSelected ? "text-text-primary font-semibold" : "text-text-secondary group-hover:text-text-primary font-medium")}>
                         {label.name}
                       </span>

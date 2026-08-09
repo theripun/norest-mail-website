@@ -1,82 +1,170 @@
 "use client";
 
-import React, { createContext, useContext, useState, useMemo } from 'react';
-import {
-  MOCK_EMAILS, Email,
-  MOCK_DRAFTS, MOCK_SENT, MOCK_SCHEDULED,
-  MOCK_ARCHIVE, MOCK_SPAM, MOCK_TRASH,
-  MOCK_NEWSLETTERS, MOCK_NOTIFICATIONS, MOCK_SUBSCRIPTIONS
-} from '../data/mockData';
+import React, { createContext, useContext, useState, useMemo, useEffect } from 'react';
+import { FOLDERS, CATEGORIES, MOCK_EMAILS, MOCK_SCHEDULED, MOCK_ARCHIVE, MOCK_NEWSLETTERS, MOCK_NOTIFICATIONS } from '../data/mockData';
+
+export interface MailFolder {
+  id: string;
+  key: string;
+  name: string;
+  icon: string;
+  category: 'system' | 'smart' | 'custom';
+  order: number;
+  unreadCount: number;
+  totalCount: number;
+  color: string | null;
+  parentId: string | null;
+  children: MailFolder[];
+  canRename: boolean;
+  canDelete: boolean;
+  canMove: boolean;
+  canCreateChildren: boolean;
+}
+
+export interface Label {
+  id: string;
+  name: string;
+  color: string;
+  count: number;
+}
+
+export interface Message {
+  id: string;
+  threadId: string;
+  mailboxIds: Record<string, boolean>;
+  keywords: Record<string, boolean>;
+  subject: string;
+  from: { name: string | null; email: string }[] | null;
+  to: { name: string | null; email: string }[] | null;
+  cc: { name: string | null; email: string }[] | null;
+  bcc: { name: string | null; email: string }[] | null;
+  receivedAt: string;
+  size: number;
+  hasAttachment: boolean;
+  preview: string;
+  htmlBody?: any[];
+  textBody?: any[];
+  attachments?: any[];
+  headers?: Record<string, string>;
+  bodyValues?: Record<string, any>;
+  body?: string;
+}
 
 type MailContextType = {
-  emails: Email[];
-  drafts: Email[];
-  sent: Email[];
-  scheduled: Email[];
-  archive: Email[];
-  spam: Email[];
-  trash: Email[];
-  newsletters: Email[];
-  notifications: Email[];
-  subscriptions: Email[];
-
+  folders: MailFolder[];
+  labels: Label[];
+  unreadInboxCount: number;
+  refreshFolders: () => Promise<void>;
+  newsletters: Message[];
+  notifications: Message[];
+  subscriptions: Message[];
+  scheduled: Message[];
   deleteEmail: (id: string) => void;
   toggleReadStatus: (id: string) => void;
-  moveToTrash: (id: string) => void;
-  restoreFromTrash: (id: string) => void;
-  emptyTrash: () => void;
-  unreadInboxCount: number;
 };
 
 const MailContext = createContext<MailContextType | undefined>(undefined);
 
+// Convert mock folder data to MailFolder format
+const mockFolders: MailFolder[] = FOLDERS.map((folder, index) => ({
+  id: `folder-${index}`,
+  key: folder.name.toLowerCase(),
+  name: folder.name,
+  icon: folder.icon,
+  category: 'system' as const,
+  order: index,
+  unreadCount: folder.count || 0,
+  totalCount: folder.count || 0,
+  color: null,
+  parentId: null,
+  children: [],
+  canRename: false,
+  canDelete: false,
+  canMove: false,
+  canCreateChildren: false,
+}));
+
+// Convert mock email data to Message format
+const convertEmailToMessage = (email: any): Message => ({
+  id: email.id,
+  threadId: email.id,
+  mailboxIds: {},
+  keywords: {
+    '$seen': !email.isUnread,
+    '$flagged': email.isStarred,
+  },
+  subject: email.subject,
+  from: [{ name: email.senderName, email: email.senderEmail }],
+  to: [{ name: null, email: email.recipientEmail }],
+  cc: null,
+  bcc: null,
+  receivedAt: new Date().toISOString(),
+  size: 1000,
+  hasAttachment: email.hasAttachment || false,
+  preview: email.snippet,
+});
+
+const mockLabels: Label[] = CATEGORIES.map((cat, index) => ({
+  id: `label-${index}`,
+  name: cat.name,
+  color: '#3b82f6',
+  count: 0,
+}));
+
 export function MailProvider({ children }: { children: React.ReactNode }) {
-  const [emails, setEmails] = useState<Email[]>(MOCK_EMAILS);
-  const [drafts, setDrafts] = useState<Email[]>(MOCK_DRAFTS);
-  const [sent, setSent] = useState<Email[]>(MOCK_SENT);
-  const [scheduled, setScheduled] = useState<Email[]>(MOCK_SCHEDULED);
-  const [archive, setArchive] = useState<Email[]>(MOCK_ARCHIVE);
-  const [spam, setSpam] = useState<Email[]>(MOCK_SPAM);
-  const [trash, setTrash] = useState<Email[]>(MOCK_TRASH);
-  const [newsletters, setNewsletters] = useState<Email[]>(MOCK_NEWSLETTERS);
-  const [notifications, setNotifications] = useState<Email[]>(MOCK_NOTIFICATIONS);
-  const [subscriptions, setSubscriptions] = useState<Email[]>(MOCK_SUBSCRIPTIONS);
+  const [folders, setFolders] = useState<MailFolder[]>(mockFolders);
+  const [labels, setLabels] = useState<Label[]>(mockLabels);
+  const [newsletters, setNewsletters] = useState<Message[]>(MOCK_NEWSLETTERS.map(convertEmailToMessage));
+  const [notifications, setNotifications] = useState<Message[]>(MOCK_NOTIFICATIONS.map(convertEmailToMessage));
+  const [subscriptions, setSubscriptions] = useState<Message[]>([]);
+  const [scheduled, setScheduled] = useState<Message[]>(MOCK_SCHEDULED.map(convertEmailToMessage));
+
+  const refreshFolders = async () => {
+    // Mock implementation - no API calls
+    setFolders(mockFolders);
+    setLabels(mockLabels);
+  };
+
+  const refreshVirtualFolders = async () => {
+    // Mock implementation - no API calls
+    setNewsletters(MOCK_NEWSLETTERS.map(convertEmailToMessage));
+    setNotifications(MOCK_NOTIFICATIONS.map(convertEmailToMessage));
+    setSubscriptions([]);
+    setScheduled(MOCK_SCHEDULED.map(convertEmailToMessage));
+  };
+
+  useEffect(() => {
+    refreshFolders();
+    refreshVirtualFolders();
+  }, []);
+
+  const unreadInboxCount = useMemo(() => {
+    const inbox = folders.find(f => f.key === 'inbox');
+    return inbox ? inbox.unreadCount : 0;
+  }, [folders]);
 
   const deleteEmail = (id: string) => {
-    setEmails(prev => prev.filter(e => e.id !== id));
+    // Placeholder for delete functionality
+    console.log('Delete email:', id);
   };
 
   const toggleReadStatus = (id: string) => {
-    setEmails(prev => prev.map(e => e.id === id ? { ...e, isUnread: !e.isUnread } : e));
+    // Placeholder for toggle read status functionality
+    console.log('Toggle read status:', id);
   };
-
-  const moveToTrash = (id: string) => {
-    // Basic mock implementation
-    const emailToMove = emails.find(e => e.id === id);
-    if (emailToMove) {
-      setEmails(prev => prev.filter(e => e.id !== id));
-      setTrash(prev => [{ ...emailToMove, deletionDate: new Date().toISOString() }, ...prev]);
-    }
-  };
-
-  const restoreFromTrash = (id: string) => {
-    const emailToRestore = trash.find(e => e.id === id);
-    if (emailToRestore) {
-      setTrash(prev => prev.filter(e => e.id !== id));
-      setEmails(prev => [emailToRestore, ...prev]);
-    }
-  };
-
-  const emptyTrash = () => setTrash([]);
-
-  const unreadInboxCount = useMemo(() => {
-    return emails.filter(e => e.isUnread).length;
-  }, [emails]);
 
   return (
     <MailContext.Provider value={{
-      emails, drafts, sent, scheduled, archive, spam, trash, newsletters, notifications, subscriptions,
-      deleteEmail, toggleReadStatus, moveToTrash, restoreFromTrash, emptyTrash, unreadInboxCount
+      folders,
+      labels,
+      unreadInboxCount,
+      refreshFolders,
+      newsletters,
+      notifications,
+      subscriptions,
+      scheduled,
+      deleteEmail,
+      toggleReadStatus
     }}>
       {children}
     </MailContext.Provider>

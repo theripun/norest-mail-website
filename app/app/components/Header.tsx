@@ -6,6 +6,68 @@ import { useState, useEffect, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
 
+export interface ProfileData {
+  displayName: string;
+  timezone: string;
+  language: string;
+  enable2fa: boolean;
+  signatureStyle: string;
+  profilePictureURL: string;
+}
+
+export interface SubscriptionData {
+  subscription: {
+    id: string;
+    status: string;
+    plan: {
+      id: string;
+      name: string;
+      displayName: string;
+      description: string;
+      features: string[];
+    };
+    billing: {
+      interval: string;
+      currency: string;
+      price: number;
+      trial: boolean;
+      trialEndsAt: string | null;
+    };
+    startedAt: string;
+    currentPeriod: {
+      startsAt: string;
+      endsAt: string;
+    };
+    renewal: {
+      autoRenew: boolean;
+      nextBillingDate: string;
+      daysRemaining: number;
+    };
+    cancelation: {
+      cancelAtPeriodEnd: boolean;
+      cancelledAt: string | null;
+    };
+    limits: {
+      mailboxes: number;
+      storageBytes: number;
+    };
+    addons: any[];
+    usage: {
+      mailboxes: {
+        used: number;
+        limit: number;
+      };
+      storage: {
+        usedBytes: number;
+        limitBytes: number;
+        used: string;
+        limit: string;
+        usedPercent: number;
+      };
+    };
+  };
+}
+
 export function Header() {
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
@@ -13,9 +75,73 @@ export function Header() {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
   const [modalView, setModalView] = useState<'subscription' | 'billing'>('subscription');
+  const [profile, setProfile] = useState<ProfileData | null>(null);
+  const [subData, setSubData] = useState<SubscriptionData | null>(null);
 
   useEffect(() => {
     setMounted(true);
+    // Mock implementation - set default profile and subscription data
+    setProfile({
+      displayName: 'Ripun',
+      timezone: 'UTC',
+      language: 'en',
+      enable2fa: false,
+      signatureStyle: 'professional',
+      profilePictureURL: ''
+    });
+    
+    setSubData({
+      subscription: {
+        id: 'mock-sub-1',
+        status: 'active',
+        plan: {
+          id: 'pro',
+          name: 'Pro',
+          displayName: 'Pro Plan',
+          description: 'Professional email service',
+          features: ['Unlimited email', 'Priority support', 'Advanced security']
+        },
+        billing: {
+          interval: 'monthly',
+          currency: 'USD',
+          price: 19.99,
+          trial: false,
+          trialEndsAt: null
+        },
+        startedAt: new Date().toISOString(),
+        currentPeriod: {
+          startsAt: new Date().toISOString(),
+          endsAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+        },
+        renewal: {
+          autoRenew: true,
+          nextBillingDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+          daysRemaining: 30
+        },
+        cancelation: {
+          cancelAtPeriodEnd: false,
+          cancelledAt: null
+        },
+        limits: {
+          mailboxes: 10,
+          storageBytes: 10737418240
+        },
+        addons: [],
+        usage: {
+          mailboxes: {
+            used: 2,
+            limit: 10
+          },
+          storage: {
+            usedBytes: 536870912,
+            limitBytes: 10737418240,
+            used: '500 MB',
+            limit: '10 GB',
+            usedPercent: 5
+          }
+        }
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -54,7 +180,9 @@ export function Header() {
             onClick={() => { setShowSubscriptionModal(true); setModalView('subscription'); }}
             className="hidden sm:flex items-center mr-1 px-2.5 py-1 rounded-full border-2 border-border-divider text-text-secondary hover:text-text-primary hover:bg-black/5 dark:hover:bg-[#1A1A1A] transition-colors cursor-pointer"
           >
-            <span className="text-[11px] font-bold tracking-wider uppercase">Enterprise</span>
+            <span className="text-[11px] font-bold tracking-wider uppercase">
+              {subData?.subscription?.plan?.displayName || "Loading..."}
+            </span>
           </div>
 
           {/* Dark/Light Toggle */}
@@ -84,69 +212,75 @@ export function Header() {
           <div className="w-[1px] h-6 bg-border-divider mx-1" />
 
           {/* User Profile */}
-          <div ref={profileRef} className="relative">
-            <button
-              onClick={() => setShowProfileMenu(!showProfileMenu)}
-              className="flex cursor-pointer items-center gap-2 px-1.5 py-1.5 pr-3.5 rounded-full bg-bg-panel border-2 border-border-divider hover:bg-bg-surface transition-all shadow-sm"
-            >
-              <div className="w-7 h-7 rounded-full bg-black dark:bg-white flex items-center justify-center text-white dark:text-black text-[12px] font-bold shadow-inner">
-                RC
-              </div>
-              <span className="text-[13px] font-semibold text-text-primary">Ripun</span>
-              <ChevronDown
-                size={14}
-                className={`text-text-tertiary ml-1 transition-transform duration-200 ${showProfileMenu ? 'rotate-180' : ''}`}
-              />
-            </button>
-
-            <AnimatePresence>
-              {showProfileMenu && (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.95, y: -4 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.95, y: -4 }}
-                  transition={{ duration: 0.15, ease: [0.25, 0.1, 0.25, 1] }}
-                  className="absolute right-0 top-full mt-2 w-[200px] bg-white dark:bg-[#1a1a1a] border border-black/8 dark:border-white/10 rounded-xl shadow-2xl overflow-hidden z-[200]"
-                >
-                  {/* User info header */}
-                  <div className="px-4 py-3 border-b border-black/5 dark:border-white/5">
-                    <p className="text-[13px] font-semibold text-gray-900 dark:text-white">Ripun Basumatary</p>
-                    <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">ripun@norest.in</p>
+          {profile && (
+            <div ref={profileRef} className="relative">
+              <button
+                onClick={() => setShowProfileMenu(!showProfileMenu)}
+                className="flex cursor-pointer items-center gap-2 px-1.5 py-1.5 pr-3.5 rounded-full bg-bg-panel border-2 border-border-divider hover:bg-bg-surface transition-all shadow-sm"
+              >
+                {profile.profilePictureURL ? (
+                  <img src={profile.profilePictureURL} alt={profile.displayName} className="w-7 h-7 rounded-full object-cover shadow-inner" />
+                ) : (
+                  <div className="w-7 h-7 rounded-full bg-black dark:bg-white flex items-center justify-center text-white dark:text-black text-[12px] font-bold shadow-inner">
+                    {profile.displayName.substring(0, 2).toUpperCase()}
                   </div>
+                )}
+                <span className="text-[13px] font-semibold text-text-primary">{profile.displayName.split(' ')[0]}</span>
+                <ChevronDown
+                  size={14}
+                  className={`text-text-tertiary ml-1 transition-transform duration-200 ${showProfileMenu ? 'rotate-180' : ''}`}
+                />
+              </button>
 
-                  {/* Menu items */}
-                  <div className="py-1">
-                    <button
-                      onClick={() => setShowProfileMenu(false)}
-                      className="w-full flex items-center gap-2.5 px-4 py-2.5 text-[13px] font-medium text-gray-700 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/5 hover:text-gray-900 dark:hover:text-white transition-colors text-left cursor-pointer"
-                    >
-                      <User size={15} className="text-gray-400 dark:text-gray-500" />
-                      My Profile
-                    </button>
-                    <Link
-                      href="/app/settings"
-                      onClick={() => setShowProfileMenu(false)}
-                      className="w-full flex items-center gap-2.5 px-4 py-2.5 text-[13px] font-medium text-gray-700 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/5 hover:text-gray-900 dark:hover:text-white transition-colors text-left cursor-pointer"
-                    >
-                      <Settings size={15} className="text-gray-400 dark:text-gray-500" />
-                      Settings
-                    </Link>
-                  </div>
+              <AnimatePresence>
+                {showProfileMenu && (
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.95, y: -4 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.95, y: -4 }}
+                    transition={{ duration: 0.15, ease: [0.25, 0.1, 0.25, 1] }}
+                    className="absolute right-0 top-full mt-2 w-[200px] bg-white dark:bg-[#1a1a1a] border border-black/8 dark:border-white/10 rounded-xl shadow-2xl overflow-hidden z-[200]"
+                  >
+                    {/* User info header */}
+                    <div className="px-4 py-3 border-b border-black/5 dark:border-white/5">
+                      <p className="text-[13px] font-semibold text-gray-900 dark:text-white">{profile.displayName}</p>
+                      <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">{profile.timezone}</p>
+                    </div>
 
-                  {/* Divider + Logout */}
-                  <div className="border-t border-black/5 dark:border-white/5 py-1">
-                    <button
-                      onClick={() => setShowProfileMenu(false)}
-                      className="w-full flex items-center gap-2.5 px-4 py-2.5 text-[13px] font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors text-left cursor-pointer"
-                    >
-                      <LogOut size={15} />
-                      Log out
-                    </button>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
+                    {/* Menu items */}
+                    <div className="py-1">
+                      <button
+                        onClick={() => setShowProfileMenu(false)}
+                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-[13px] font-medium text-gray-700 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/5 hover:text-gray-900 dark:hover:text-white transition-colors text-left cursor-pointer"
+                      >
+                        <User size={15} className="text-gray-400 dark:text-gray-500" />
+                        My Profile
+                      </button>
+                      <Link
+                        href="/app/settings"
+                        onClick={() => setShowProfileMenu(false)}
+                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-[13px] font-medium text-gray-700 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/5 hover:text-gray-900 dark:hover:text-white transition-colors text-left cursor-pointer"
+                      >
+                        <Settings size={15} className="text-gray-400 dark:text-gray-500" />
+                        Settings
+                      </Link>
+                    </div>
+
+                    {/* Divider + Logout */}
+                    <div className="border-t border-black/5 dark:border-white/5 py-1">
+                      <button
+                        onClick={() => setShowProfileMenu(false)}
+                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-[13px] font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors text-left cursor-pointer"
+                      >
+                        <LogOut size={15} />
+                        Log out
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          )}
         </div>
       </header>
 
@@ -185,7 +319,7 @@ export function Header() {
                     <div className="flex-1 px-4 sm:px-2 pt-4 pb-5 sm:py-6 sm:pr-6 flex flex-col justify-center">
                       <div className="flex justify-between items-start mb-2">
                         <div className="flex items-center gap-2">
-                          <h2 className="text-[22px] font-bold text-gray-900 dark:text-white tracking-tight">Norest Enterprise</h2>
+                          <h2 className="text-[22px] font-bold text-gray-900 dark:text-white tracking-tight">Norest {subData?.subscription.plan.displayName || "Enterprise"}</h2>
 
                         </div>
                         {/* Close Button */}
@@ -207,7 +341,7 @@ export function Header() {
                             <span className="text-[11px] text-gray-400 font-bold uppercase tracking-wider">Mailboxes</span>
                             <div className="flex items-center gap-1.5">
                               <User size={16} className="text-gray-400" />
-                              <span>12 / 50</span>
+                              <span>{subData?.subscription.usage.mailboxes.used || 0} / {subData?.subscription.usage.mailboxes.limit || 'Unlimited'}</span>
                             </div>
                           </div>
                           <div className="w-[1px] h-8 bg-gray-200 dark:bg-white/10"></div>
@@ -249,11 +383,11 @@ export function Header() {
                       <div className="flex items-start gap-8 sm:gap-12 text-[13px]">
                         <div className="flex flex-col gap-1">
                           <span className="text-gray-500 font-medium">Used for</span>
-                          <span className="font-bold text-gray-900 dark:text-white">Norest Enterprise</span>
+                          <span className="font-bold text-gray-900 dark:text-white">Norest {subData?.subscription.plan.displayName || "Enterprise"}</span>
                         </div>
                         <div className="flex flex-col gap-1">
                           <span className="text-gray-500 font-medium">Last charged</span>
-                          <span className="font-bold text-gray-900 dark:text-white">18 Jul 2026</span>
+                          <span className="font-bold text-gray-900 dark:text-white">{subData?.subscription.startedAt ? new Date(subData.subscription.startedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : "..."}</span>
                         </div>
                       </div>
                     </div>
@@ -289,7 +423,7 @@ export function Header() {
                   </div>
 
                   <p className="text-[13px] text-text-secondary font-medium mb-6">
-                    You are currently on the <strong className="text-text-primary">Enterprise</strong> plan.
+                    You are currently on the <strong className="text-text-primary">{subData?.subscription.plan.displayName || "..."}</strong> plan.
                   </p>
 
                   <div className="space-y-5">
@@ -297,27 +431,27 @@ export function Header() {
                     <div>
                       <div className="flex justify-between text-[12px] font-medium text-text-primary mb-2">
                         <span>Storage Used</span>
-                        <span>1.2 TB / Unlimited</span>
+                        <span>{subData?.subscription.usage.storage.used} / {subData?.subscription.usage.storage.limit}</span>
                       </div>
                       <div className="w-full bg-border-divider h-1.5 rounded-full overflow-hidden">
-                        <div className="bg-text-primary h-full rounded-full" style={{ width: '15%' }}></div>
+                        <div className="bg-text-primary h-full rounded-full" style={{ width: `${subData?.subscription.usage.storage.usedPercent || 0}%` }}></div>
                       </div>
                     </div>
 
-                    {/* Aliases */}
+                    {/* Mailboxes */}
                     <div>
                       <div className="flex justify-between text-[12px] font-medium text-text-primary mb-2">
-                        <span>Aliases Used</span>
-                        <span>142 / Unlimited</span>
+                        <span>Mailboxes Used</span>
+                        <span>{subData?.subscription.usage.mailboxes.used || 0} / {subData?.subscription.usage.mailboxes.limit || 'Unlimited'}</span>
                       </div>
                       <div className="w-full bg-border-divider h-1.5 rounded-full overflow-hidden">
-                        <div className="bg-text-primary h-full rounded-full" style={{ width: '42%' }}></div>
+                        <div className="bg-text-primary h-full rounded-full" style={{ width: `${((subData?.subscription.usage.mailboxes.used || 0) / (subData?.subscription.usage.mailboxes.limit || 1)) * 100}%` }}></div>
                       </div>
                     </div>
                   </div>
 
                   <div className="mt-8 pt-5 border-t border-border-divider flex items-center justify-between">
-                    <span className="text-[12px] text-text-secondary font-medium">Next billing: <strong className="text-text-primary">Aug 24, 2026</strong></span>
+                    <span className="text-[12px] text-text-secondary font-medium">Next billing: <strong className="text-text-primary">{subData?.subscription.renewal.nextBillingDate ? new Date(subData.subscription.renewal.nextBillingDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : "..."}</strong></span>
                     <button onClick={() => setModalView('billing')} className="text-[12px] font-bold text-text-primary hover:underline cursor-pointer">Manage Billing</button>
                   </div>
                 </motion.div>

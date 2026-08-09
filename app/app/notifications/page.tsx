@@ -17,6 +17,16 @@ export default function NotificationsPage() {
 
   const filters = ["All", "Builds", "Security", "Payments", "Account", "Teams"];
 
+  // Transform API data to expected format
+  const transformedNotifications = (notifications || []).map((email: any) => ({
+    id: email.id,
+    subject: email.subject,
+    senderName: email.from?.[0]?.name || email.from?.[0]?.email || 'Unknown',
+    date: new Date(email.receivedAt).toLocaleDateString(),
+    isUnread: !email.keywords?.$seen,
+    preview: email.preview
+  }));
+
   const handleToggleCheck = (id: string) => {
     const next = new Set(checkedIds);
     if (next.has(id)) next.delete(id);
@@ -25,14 +35,14 @@ export default function NotificationsPage() {
   };
 
   const handleToggleAll = () => {
-    if (checkedIds.size === notifications.length) {
+    if (checkedIds.size === transformedNotifications.length) {
       setCheckedIds(new Set());
     } else {
-      setCheckedIds(new Set(notifications.map((e: any) => e.id)));
+      setCheckedIds(new Set(transformedNotifications.map((e: any) => e.id)));
     }
   };
 
-  const selectedEmail = notifications.find((e: any) => e.id === selectedEmailId) || null;
+  const selectedEmailIdForViewer = selectedEmailId;
 
   const handleDelete = (id: string) => {
     deleteEmail(id);
@@ -57,7 +67,7 @@ export default function NotificationsPage() {
           <h1 className="text-2xl font-semibold text-text-primary">Notifications</h1>
           <div className="ml-auto flex items-center gap-4">
             <div className="text-center">
-              <span className="block text-[20px] font-bold text-text-primary">{notifications.filter((n: any) => n.isUnread).length}</span>
+              <span className="block text-[20px] font-bold text-text-primary">{transformedNotifications.filter((n: any) => n.isUnread).length}</span>
               <span className="text-[12px] text-text-secondary uppercase tracking-wider font-semibold">Unread</span>
             </div>
             <div className="w-[1px] h-8 bg-border-divider"></div>
@@ -97,10 +107,10 @@ export default function NotificationsPage() {
                 checkedIds.size > 0 ? "bg-blue-600 border-blue-600" : "bg-transparent border-border-divider dark:border-white/20"
               )}
             >
-              {checkedIds.size > 0 && checkedIds.size < notifications.length && (
+              {checkedIds.size > 0 && checkedIds.size < transformedNotifications.length && (
                 <div className="w-[7px] h-[2px] bg-white rounded-full" />
               )}
-              {checkedIds.size > 0 && checkedIds.size === notifications.length && (
+              {checkedIds.size > 0 && checkedIds.size === transformedNotifications.length && (
                 <Check size={10} className="text-white" strokeWidth={4} />
               )}
             </div>
@@ -122,14 +132,14 @@ export default function NotificationsPage() {
           </div>
         </div>
         <div className="text-[13px] text-text-secondary font-medium">
-          {checkedIds.size > 0 ? `${checkedIds.size} selected` : `0 of ${notifications.length}`}
+          {checkedIds.size > 0 ? `${checkedIds.size} selected` : `0 of ${transformedNotifications.length}`}
         </div>
       </div>
 
       {/* Main Content Area */}
       <div className="flex flex-1 overflow-hidden relative z-10">
         <MessageList
-          emails={notifications}
+          emails={transformedNotifications}
           selectedId={selectedEmailId}
           onSelect={(id) => setSelectedEmailId(id)}
           checkedIds={checkedIds}
@@ -147,7 +157,7 @@ export default function NotificationsPage() {
               transition={{ type: "spring", stiffness: 300, damping: 30 }}
               className="absolute top-0 right-0 bottom-0 w-[calc(100%-380px)] z-20 shadow-2xl border-l border-border-divider overflow-hidden"
             >
-              <MessageViewer email={selectedEmail} folder="notifications" onClose={() => setSelectedEmailId(null)} />
+              <MessageViewer emailId={selectedEmailIdForViewer || undefined} folder="notifications" onClose={() => setSelectedEmailId(null)} />
             </motion.div>
           )}
         </AnimatePresence>

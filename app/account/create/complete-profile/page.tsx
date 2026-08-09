@@ -16,10 +16,33 @@ export default function CompleteProfile() {
     const [showPassword, setShowPassword] = useState(false);
     const [enable2FA, setEnable2FA] = useState(true);
     const [signature, setSignature] = useState("");
+    const [displayName, setDisplayName] = useState("");
+    const [profilePictureURL, setProfilePictureURL] = useState("");
+    const [language, setLanguage] = useState("en-US");
     const [isTimezoneOpen, setIsTimezoneOpen] = useState(false);
-    const [selectedTimezone, setSelectedTimezone] = useState("Coordinated Universal Time (UTC)");
+    const [selectedTimezone, setSelectedTimezone] = useState("America/New_York");
+    
+    const [email, setEmail] = useState("");
+    const [storedPassword, setStoredPassword] = useState("");
+    const [token, setToken] = useState("");
+
+    React.useEffect(() => {
+        if (typeof window !== "undefined") {
+            const username = localStorage.getItem("reservedUsername");
+            const domain = localStorage.getItem("reservedDomain");
+            if (username && domain) {
+                setEmail(`${username}@${domain}`);
+            }
+            const pass = localStorage.getItem("registeredPassword") || localStorage.getItem("pendingPassword");
+            if (pass) setStoredPassword(pass);
+            const t = localStorage.getItem("accessToken");
+            if (t) setToken(t);
+        }
+    }, []);
 
     const timezones = [
+        "America/New_York",
+        "America/Los_Angeles",
         "Pacific Time (PT)",
         "Eastern Time (ET)",
         "Coordinated Universal Time (UTC)",
@@ -27,11 +50,17 @@ export default function CompleteProfile() {
         "Indian Standard Time (IST)"
     ];
 
-    const handleCompleteSetup = () => {
+    const handleCompleteSetup = async () => {
         setIsCompletingSetup(true);
-        setTimeout(() => {
+        try {
+            // Mock implementation - simulate profile update
+            await new Promise(resolve => setTimeout(resolve, 1000));
             router.push("/app");
-        }, 1500); // simulate loading
+        } catch (error) {
+            console.error("Error updating profile:", error);
+            alert("Failed to update profile. Please try again.");
+            setIsCompletingSetup(false);
+        }
     };
 
     return (
@@ -72,14 +101,14 @@ export default function CompleteProfile() {
                         <div className="bg-gray-50 rounded-[16px] p-6">
                             <div className="mb-5">
                                 <label className="block text-[13px] font-medium text-gray-500 mb-1">Your Email</label>
-                                <div className="text-[17px] font-semibold text-gray-900">ripun@norestmail.com</div>
+                                <div className="text-[17px] font-semibold text-gray-900">{email || "loading..."}</div>
                             </div>
                             <div>
                                 <label className="block text-[13px] font-medium text-gray-500 mb-1">Password</label>
                                 <div className="flex items-center gap-4">
                                     <div className="text-[20px] font-semibold text-gray-900 tracking-widest mt-1 flex-1">
                                         {showPassword ? (
-                                            <span className="tracking-normal text-[17px]">SecretPassword123!</span>
+                                            <span className="tracking-normal text-[17px]">{storedPassword || "SecretPassword123!"}</span>
                                         ) : (
                                             "••••••••••••"
                                         )}
@@ -118,10 +147,21 @@ export default function CompleteProfile() {
 
                             {/* Profile Picture */}
                             <div className="flex flex-col items-center justify-center mb-1">
-                                <div className="relative w-[96px] h-[96px] rounded-full bg-[#0a0a0a] flex items-center justify-center text-white cursor-pointer hover:bg-black/90 transition-colors group">
-                                    <FaCamera className="text-[26px] group-hover:scale-110 transition-transform" />
+                                <div className="relative w-[96px] h-[96px] rounded-full bg-[#0a0a0a] flex items-center justify-center text-white cursor-pointer hover:bg-black/90 transition-colors group overflow-hidden">
+                                    {profilePictureURL ? (
+                                        <img src={profilePictureURL} alt="Profile" className="w-full h-full object-cover" />
+                                    ) : (
+                                        <FaCamera className="text-[26px] group-hover:scale-110 transition-transform" />
+                                    )}
                                 </div>
-                                <span className="mt-3 text-[12px] font-bold text-[#6b7280] uppercase tracking-wider">Upload Photo</span>
+                                <input 
+                                    type="text" 
+                                    placeholder="Image URL" 
+                                    value={profilePictureURL}
+                                    onChange={(e) => setProfilePictureURL(e.target.value)}
+                                    className="mt-3 text-[12px] bg-[#f9fafb] border border-gray-200 rounded px-2 py-1 outline-none w-[150px] text-center"
+                                />
+                                <span className="mt-1 text-[12px] font-bold text-[#6b7280] uppercase tracking-wider">Upload Photo</span>
                             </div>
 
                             {/* Display Name */}
@@ -129,7 +169,9 @@ export default function CompleteProfile() {
                                 <label className="block text-[14px] font-bold text-[#111827] mb-2">Display Name</label>
                                 <input
                                     type="text"
-                                    placeholder="e.g. Ripun Basumatary"
+                                    placeholder="e.g. John Doe"
+                                    value={displayName}
+                                    onChange={(e) => setDisplayName(e.target.value)}
                                     className="w-full bg-[#f9fafb] h-[52px] rounded-[12px] px-4 text-[15px] text-[#111827] font-medium outline-none focus:bg-[#f3f4f6] transition-colors placeholder:text-[#9ca3af]"
                                 />
                             </div>

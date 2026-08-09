@@ -9,13 +9,17 @@ import { Archive, Trash2, MailOpen, MoreHorizontal, Check, Tag } from "lucide-re
 import { Header } from "../../components/Header";
 import clsx from "clsx";
 import { useMail } from "../../context/MailContext";
+import { useMessages } from "../../hooks/useMessages";
 
 export default function LabelPage() {
-  const { emails, deleteEmail, toggleReadStatus } = useMail();
+  const { deleteEmail, toggleReadStatus } = useMail();
   const params = useParams();
 
   const labelParam = params.label as string;
   const labelName = labelParam ? labelParam.charAt(0).toUpperCase() + labelParam.slice(1) : "";
+
+  // Use mock data for the label page
+  const { messages: emails, isLoading } = useMessages('inbox');
 
   // Filter emails by the current label
   const labelEmails = useMemo(() => {

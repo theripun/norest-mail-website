@@ -9,11 +9,21 @@ import { AnimatePresence, motion } from "framer-motion";
 import { MessageViewer } from "../components/MessageViewer";
 
 export default function NewsletterPage() {
-  const { newsletters, toggleReadStatus } = useMail();
+  const { newsletters = [], toggleReadStatus } = useMail();
   const [selectedEmailId, setSelectedEmailId] = useState<string | null>(null);
 
+  // Transform API data to expected format
+  const transformedNewsletters = (newsletters || []).map((email: any) => ({
+    id: email.id,
+    subject: email.subject,
+    senderName: email.from?.[0]?.name || email.from?.[0]?.email || 'Unknown',
+    date: new Date(email.receivedAt).toLocaleDateString(),
+    isUnread: !email.keywords?.$seen,
+    preview: email.preview
+  }));
+
   // Group newsletters by sender
-  const groupedNewsletters = newsletters.reduce((acc: any, email: any) => {
+  const groupedNewsletters = (transformedNewsletters || []).reduce((acc: any, email: any) => {
     if (!acc[email.senderName]) {
       acc[email.senderName] = [];
     }
@@ -21,7 +31,7 @@ export default function NewsletterPage() {
     return acc;
   }, {} as Record<string, any[]>);
 
-  const selectedEmail = newsletters.find((e: any) => e.id === selectedEmailId) || null;
+  const selectedEmailIdForViewer = selectedEmailId;
 
   return (
     <div className="flex flex-col flex-1 h-screen w-full bg-bg-main overflow-hidden">
@@ -41,7 +51,7 @@ export default function NewsletterPage() {
           </div>
           <div className="w-[1px] h-8 bg-border-divider"></div>
           <div className="flex flex-col">
-            <span className="text-[24px] font-bold text-black dark:text-white">{newsletters.filter((n: any) => n.isUnread).length}</span>
+            <span className="text-[24px] font-bold text-black dark:text-white">{transformedNewsletters.filter((n: any) => n.isUnread).length}</span>
             <span className="text-[12px] text-text-secondary uppercase tracking-wider font-semibold">Unread</span>
           </div>
           <div className="w-[1px] h-8 bg-border-divider"></div>
@@ -135,7 +145,7 @@ export default function NewsletterPage() {
               transition={{ type: "spring", stiffness: 300, damping: 30 }}
               className="absolute top-0 right-0 bottom-0 w-[400px] z-30 shadow-2xl border-l border-border-divider bg-bg-main overflow-hidden"
             >
-              <MessageViewer email={selectedEmail} folder="newsletter" onClose={() => setSelectedEmailId(null)} />
+              <MessageViewer emailId={selectedEmailIdForViewer || undefined} folder="newsletter" onClose={() => setSelectedEmailId(null)} />
             </motion.div>
           )}
         </AnimatePresence>

@@ -9,9 +9,10 @@ import { Header } from "../components/Header";
 import clsx from "clsx";
 import { useMail } from "../context/MailContext";
 import { useTour } from "../context/TourContext";
+import { useMessages } from "../hooks/useMessages";
 
 export default function InboxPage() {
-  const { emails, deleteEmail, toggleReadStatus } = useMail();
+  const { messages, isLoading, trashMessages, markAsRead, archiveMessages } = useMessages('inbox');
   const { startTour } = useTour();
   const [selectedEmailId, setSelectedEmailId] = useState<string | null>(null);
   const [showWelcomeModal, setShowWelcomeModal] = useState(false);
@@ -41,23 +42,37 @@ export default function InboxPage() {
   };
 
   const handleToggleAll = () => {
-    if (checkedIds.size === emails.length) {
+    if (checkedIds.size === messages.length) {
       setCheckedIds(new Set());
     } else {
-      setCheckedIds(new Set(emails.map((e: any) => e.id)));
+      setCheckedIds(new Set(messages.map((e: any) => e.id)));
     }
   };
 
-  const selectedEmail = emails.find(e => e.id === selectedEmailId) || null;
+  const selectedEmail = messages.find(e => e.id === selectedEmailId) || null;
 
   const handleDelete = (id: string) => {
-    deleteEmail(id);
+    trashMessages([id]);
     if (selectedEmailId === id) setSelectedEmailId(null);
+  };
+
+  const handleBulkTrash = () => {
+    if (checkedIds.size > 0) {
+      trashMessages(Array.from(checkedIds));
+      setCheckedIds(new Set());
+    }
+  };
+
+  const handleBulkArchive = () => {
+    if (checkedIds.size > 0) {
+      archiveMessages(Array.from(checkedIds));
+      setCheckedIds(new Set());
+    }
   };
 
   const handleMailOpenToggle = () => {
     if (checkedIds.size > 0) {
-      checkedIds.forEach(id => toggleReadStatus(id));
+      markAsRead(Array.from(checkedIds));
       setCheckedIds(new Set());
     }
   };
@@ -77,20 +92,20 @@ export default function InboxPage() {
                 checkedIds.size > 0 ? "bg-blue-600 border-blue-600" : "bg-transparent border-border-divider dark:border-white/20"
               )}
             >
-              {checkedIds.size > 0 && checkedIds.size < emails.length && (
+              {checkedIds.size > 0 && checkedIds.size < messages.length && (
                 <div className="w-[7px] h-[2px] bg-white rounded-full" />
               )}
-              {checkedIds.size > 0 && checkedIds.size === emails.length && (
+              {checkedIds.size > 0 && checkedIds.size === messages.length && (
                 <Check size={10} className="text-white" strokeWidth={4} />
               )}
             </div>
           </div>
 
           <div className={clsx("flex items-center gap-1 transition-opacity duration-200", checkedIds.size > 0 ? "opacity-100 pointer-events-auto" : "opacity-50 pointer-events-none")}>
-            <button className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-bg-surface-active text-text-secondary hover:text-text-primary transition-colors cursor-pointer">
+            <button onClick={handleBulkArchive} className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-bg-surface-active text-text-secondary hover:text-text-primary transition-colors cursor-pointer">
               <Archive size={16} />
             </button>
-            <button className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-red-50 dark:hover:bg-red-500/10 text-text-secondary hover:text-red-500 transition-colors cursor-pointer">
+            <button onClick={handleBulkTrash} className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-red-50 dark:hover:bg-red-500/10 text-text-secondary hover:text-red-500 transition-colors cursor-pointer">
               <Trash2 size={16} />
             </button>
             <button onClick={handleMailOpenToggle} className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-bg-surface-active text-text-secondary hover:text-text-primary transition-colors cursor-pointer">
@@ -109,21 +124,19 @@ export default function InboxPage() {
       {/* Main Content Area */}
       <div className="flex flex-1 overflow-hidden relative z-10">
         <MessageList
-          emails={emails}
+          emails={messages}
+          isLoading={isLoading}
           selectedId={selectedEmailId}
           onSelect={(id) => {
             setSelectedEmailId(id);
             // Auto-mark as read when opening
-            const email = emails.find((e: any) => e.id === id);
-            if (email?.isUnread) toggleReadStatus(id);
+            const email = messages.find((e: any) => e.id === id);
+            if (email?.isUnread) markAsRead([id]);
           }}
           checkedIds={checkedIds}
           onToggleCheck={handleToggleCheck}
           onDelete={handleDelete}
-          onMarkAsRead={(id) => {
-            const email = emails.find((e: any) => e.id === id);
-            if (email?.isUnread) toggleReadStatus(id);
-          }}
+          onMarkAsRead={(id) => markAsRead([id])}
         />
         <AnimatePresence>
           {selectedEmailId && (
@@ -135,7 +148,7 @@ export default function InboxPage() {
               transition={{ duration: 0.25, ease: [0.25, 0.1, 0.25, 1] }}
               className="absolute top-0 right-0 bottom-0 w-[calc(100%-380px)] z-20 shadow-2xl border-l border-border-divider overflow-hidden"
             >
-              <MessageViewer email={selectedEmail} onClose={() => setSelectedEmailId(null)} />
+              <MessageViewer emailId={selectedEmailId} onClose={() => setSelectedEmailId(null)} />
             </motion.div>
           )}
         </AnimatePresence>
