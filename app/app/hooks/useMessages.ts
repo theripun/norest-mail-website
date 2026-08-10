@@ -1024,16 +1024,45 @@ export function useMessages(folder: string) {
     );
   }, []);
 
+  // SSE connection for real-time sync notifications
+  useEffect(() => {
+    const accessToken = getAccessToken();
+    if (!accessToken) return;
+
+    const eventSource = new EventSource(`${BASE_URL}/realtime/events`, {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    });
+    
+    eventSource.addEventListener('sync.completed', (event) => {
+      const data = JSON.parse(event.data);
+      console.log('Sync completed event received:', data);
+      // Reload messages when sync completes for current folder
+      if (data.mailboxId) {
+        loadMessages();
+      }
+    });
+    
+    eventSource.addEventListener('error', (error) => {
+      console.error('SSE connection error:', error);
+    });
+    
+    return () => {
+      eventSource.close();
+    };
+  }, [loadMessages]);
+
   // Initial load
   useEffect(() => {
     loadMessages();
   }, [loadMessages]);
 
-  // Auto-sync every 30 seconds
+  // Fallback polling reduced to 2 minutes since SSE handles real-time updates
   useEffect(() => {
     const syncInterval = setInterval(() => {
       loadMessages();
-    }, 30000); // Sync every 30 seconds
+    }, 120000); // Poll every 2 minutes instead of 30 seconds
 
     return () => clearInterval(syncInterval);
   }, [loadMessages]);
