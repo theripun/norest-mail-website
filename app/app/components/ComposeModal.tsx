@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import {
   Send, Clock, Mail, MoreVertical, Trash2, UserPlus, Maximize2, Minimize2,
   Paperclip, Image as ImageIcon, Bold, Italic, Underline, Strikethrough,
-  AlignLeft, AlignCenter, AlignRight, AlignJustify, List, ListOrdered, ChevronDown, Folder, Mic, Minus
+  AlignLeft, AlignCenter, AlignRight, AlignJustify, List, ListOrdered, ChevronDown, Folder, Mic, Minus, Check
 } from "lucide-react";
 import { motion, AnimatePresence, useDragControls } from "framer-motion";
 import clsx from "clsx";
@@ -16,6 +16,7 @@ import { Highlight } from '@tiptap/extension-highlight';
 import Placeholder from '@tiptap/extension-placeholder';
 import { FontSize } from './FontSize';
 import { CloudStorageModal } from './CloudStorageModal';
+import { getMailbox, getUserProfile, sendMessage as send_message_api, uploadAttachment, ComposeDraftData } from '@/lib/compose_mail_api';
 
 export type ComposeAction = "new" | "reply" | "replyAll" | "forward" | "editAsNew" | "draft";
 
@@ -47,12 +48,13 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
   const [ccInput, setCcInput] = useState("");
   const [bccInput, setBccInput] = useState("");
   const [subjectInput, setSubjectInput] = useState("");
-  const [fromAccount, setFromAccount] = useState({ name: 'Ripun', email: 'hello@theripun.com' });
-  const [attachments, setAttachments] = useState<{ name: string, url: string, uploadId?: string, size?: number, mimeType?: string }[]>([]);
+  const [fromAccount, setFromAccount] = useState<{ name: string; email: string } | null>(null);
+  const [attachments, setAttachments] = useState<{ name: string, url: string, uploadId?: string, attachmentId?: string, size?: number, mimeType?: string }[]>([]);
   const [isRecording, setIsRecording] = useState(false);
   const [recordTime, setRecordTime] = useState(0);
   const [isSending, setIsSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [showToast, setShowToast] = useState(false);
   const [draftId, setDraftId] = useState<string | null>(null);
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
   const [identities, setIdentities] = useState<{ id: string; email: string; displayName?: string; type: string; isDefault: boolean }[]>([]);
@@ -115,41 +117,54 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
     }
   }, [isOpen, action, initialData]);
 
-  // Mock identities fetch
+  // Real identities fetch using API
   const fetchIdentities = async () => {
     setIdentitiesLoading(true);
     setIdentitiesError(null);
     
     try {
-      // Mock implementation - no API call
-      await new Promise(resolve => setTimeout(resolve, 300));
-      
-      const mockIdentities = [
-        { id: '1', email: 'hello@theripun.com', displayName: 'Ripun', type: 'primary', isDefault: true },
-        { id: '2', email: 'ripun@norest.in', displayName: 'Ripun Norest', type: 'alias', isDefault: false },
-      ];
-      
-      setIdentities(mockIdentities);
-      setFromAccount({ name: 'Ripun', email: 'hello@theripun.com' });
+      // Fetch both mailbox and user profile in parallel
+      const [mailboxResponse, profileResponse] = await Promise.all([
+        getMailbox(),
+        getUserProfile()
+      ]);
+
+      if (mailboxResponse.success && mailboxResponse.data.mailbox) {
+        const mailbox = mailboxResponse.data.mailbox;
+        const displayName = profileResponse.success && profileResponse.data.profile 
+          ? profileResponse.data.profile.displayName 
+          : profileResponse.success && profileResponse.data.user
+          ? profileResponse.data.user.displayName || profileResponse.data.user.username
+          : mailbox.email.split('@')[0];
+
+        const identity = {
+          id: mailbox.id,
+          email: mailbox.email,
+          displayName: displayName,
+          type: 'primary',
+          isDefault: true
+        };
+
+        setIdentities([identity]);
+        setFromAccount({ name: displayName, email: mailbox.email });
+      } else {
+        throw new Error('Failed to fetch mailbox information');
+      }
     } catch (error) {
       console.error('Failed to fetch identities:', error);
       const errorMessage = error instanceof Error ? error.message : 'Failed to load identities';
       setIdentitiesError(errorMessage);
       setSendError(errorMessage);
-      setFromAccount({ name: 'Ripun', email: 'hello@theripun.com' });
     } finally {
       setIdentitiesLoading(false);
     }
   };
 
-  // Mock initialize compose
+  // Real initialize compose using API
   const initializeCompose = async () => {
     if (!isOpen || action === 'new') return;
 
     try {
-      // Mock implementation - no API call
-      await new Promise(resolve => setTimeout(resolve, 300));
-      
       // Set basic compose state from initialData
       if (initialData) {
         setToInput(initialData.to || '');
@@ -206,32 +221,46 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
   useEffect(() => {
     if (!editor || !isOpen) return;
 
-    const signature = `<br><br><div class="signature">--<br><strong>${fromAccount.name}</strong><br>${fromAccount.email}</div>`;
+    // Only set signature if fromAccount is available
+    if (fromAccount) {
+      const signature = `<br><br><div class="signature">--<br><strong>${fromAccount.name}</strong><br>${fromAccount.email}</div>`;
 
-    // Body is now set by backend initializeCompose for reply/forward modes
-    // For new mail or drafts, set signature only
-    if (action === 'new' || (action === 'draft' && !initialData?.body)) {
-      editor.commands.setContent(`<p></p>${signature}`);
-    } else if (action === 'draft' && initialData?.body) {
-      editor.commands.setContent(initialData.body);
+      // Body is now set by backend initializeCompose for reply/forward modes
+      // For new mail or drafts, set signature only
+      if (action === 'new' || (action === 'draft' && !initialData?.body)) {
+        editor.commands.setContent(`<p></p>${signature}`);
+      } else if (action === 'draft' && initialData?.body) {
+        editor.commands.setContent(initialData.body);
+      }
     }
     
     editor.commands.focus('start');
   }, [isOpen, editor, action, fromAccount, initialData]);
 
   const saveDraft = async () => {
-    if (!isOpen) return;
+    if (!isOpen || !fromAccount) return;
     
     try {
-      // Mock implementation - no API call
-      await new Promise(resolve => setTimeout(resolve, 300));
-      
-      // Simulate draft ID generation
-      if (!draftId) {
-        setDraftId('draft-' + Date.now());
+      const draftData: ComposeDraftData = {
+        subject: subjectInput,
+        to: toInput.split(',').map(e => e.trim()).filter(Boolean).map(email => ({ email })),
+        cc: ccInput.split(',').map(e => e.trim()).filter(Boolean).map(email => ({ email })),
+        bcc: bccInput.split(',').map(e => e.trim()).filter(Boolean).map(email => ({ email })),
+        htmlBody: editor?.getHTML(),
+        textBody: editor?.getText(),
+        attachmentIds: attachments.map(a => a.attachmentId).filter(Boolean) as string[],
+      };
+
+      if (draftId) {
+        // Update existing draft - would need updateDraft API
+        // For now, we'll just log
+        console.log('[Draft] Update draft (not fully implemented):', draftId);
+      } else {
+        // Create new draft - would need createDraft API
+        console.log('[Draft] Create draft (not fully implemented)');
       }
+      
       setLastSaved(new Date());
-      console.log('[Draft] Saved successfully (mock):', draftId);
     } catch (error) {
       console.error('[Draft] Save failed:', error);
       setSendError(error instanceof Error ? error.message : 'Failed to save draft');
@@ -263,7 +292,7 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
   }, [toInput, ccInput, bccInput, subjectInput, attachments, editor?.getHTML(), isOpen, debouncedSaveDraft]);
 
   const sendMessage = async (scheduledTime?: string) => {
-    if (!isOpen) return;
+    if (!isOpen || !fromAccount) return;
     setIsSending(true);
     setSendError(null);
 
@@ -280,10 +309,28 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
         throw new Error('Subject is required');
       }
 
-      // Mock implementation - no API call
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      console.log('[Send] Message queued successfully (mock)');
-      onClose();
+      const messageData: ComposeDraftData = {
+        subject: subjectInput,
+        to: to.map(email => ({ email })),
+        cc: cc.map(email => ({ email })),
+        bcc: bcc.map(email => ({ email })),
+        htmlBody: editor?.getHTML(),
+        textBody: editor?.getText(),
+        attachmentIds: attachments.map(a => a.attachmentId).filter(Boolean) as string[],
+        replyToMessageId: initialData?.messageId,
+      };
+
+      const response = await send_message_api(messageData, undefined);
+      
+      if (response.success) {
+        console.log('[Send] Message sent successfully:', response);
+        // Show success toast
+        setShowToast(true);
+        setTimeout(() => setShowToast(false), 3000);
+        onClose();
+      } else {
+        throw new Error('Failed to send message');
+      }
     } catch (error: any) {
       console.error('[Send] Failed:', error);
       setSendError(error.message);
@@ -293,26 +340,30 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
   };
 
   const discardDraft = async () => {
-    // Mock implementation - no API call
-    console.log('[Discard] Draft discarded (mock):', draftId);
+    // Would need deleteDraft API call
+    console.log('[Discard] Draft discarded:', draftId);
     onClose();
   };
 
   const handleFileUpload = async (file: File) => {
     try {
-      // Mock implementation - no API call
-      await new Promise(resolve => setTimeout(resolve, 500));
+      const response = await uploadAttachment(file, undefined);
       
-      setAttachments(prev => {
-        const total = [...prev, { 
-          name: file.name, 
-          url: '#', 
-          uploadId: 'upload-' + Date.now(),
-          size: file.size,
-          mimeType: file.type
-        }];
-        return total.slice(0, 10);
-      });
+      if (response.success && response.data) {
+        setAttachments(prev => {
+          const total = [...prev, { 
+            name: response.data.filename, 
+            url: '#', 
+            uploadId: response.data.uploadId,
+            attachmentId: response.data.attachmentId,
+            size: response.data.size,
+            mimeType: response.data.contentType
+          }];
+          return total.slice(0, 10);
+        });
+      } else {
+        throw new Error('Failed to upload file');
+      }
     } catch (error) {
       console.error('[Upload] Failed:', error);
       setSendError(error instanceof Error ? error.message : 'Failed to upload file');
@@ -333,25 +384,26 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
   };
 
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <motion.div
-          key="compose-modal-root"
-          drag={!isFullScreen}
-          dragControls={dragControls}
-          dragListener={false}
-          dragMomentum={false}
-          initial={{ y: 100, opacity: 0, scale: 0.95 }}
-          animate={{ y: 0, opacity: 1, scale: 1 }}
-          exit={{ y: 100, opacity: 0, scale: 0.95 }}
-          transition={{ type: "spring", stiffness: 400, damping: 30 }}
-          className={clsx(
-            "bg-white dark:bg-[#1A1A1A] flex flex-col overflow-hidden font-sans text-gray-800 dark:text-gray-200 z-[100]",
-            isFullScreen
-              ? "fixed top-0 bottom-0 right-0 left-[300px] w-auto h-auto rounded-none border-l-2 border-black/5 dark:border-white/5 !transform-none"
-              : "fixed bottom-6 right-6 w-full max-w-[850px] h-[600px] border-2 border-black/5 dark:border-white/5 rounded-lg shadow-2xl"
-          )}
-        >
+    <>
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div
+            key={`compose-modal-${action}-${initialData?.id || 'new'}`}
+            drag={!isFullScreen}
+            dragControls={dragControls}
+            dragListener={false}
+            dragMomentum={false}
+            initial={{ y: 100, opacity: 0, scale: 0.95 }}
+            animate={{ y: 0, opacity: 1, scale: 1 }}
+            exit={{ y: 100, opacity: 0, scale: 0.95 }}
+            transition={{ type: "spring", stiffness: 400, damping: 30 }}
+            className={clsx(
+              "bg-white dark:bg-[#1A1A1A] flex flex-col overflow-hidden font-sans text-gray-800 dark:text-gray-200 z-[100]",
+              isFullScreen
+                ? "fixed top-0 bottom-0 right-0 left-[300px] w-auto h-auto rounded-none border-l-2 border-black/5 dark:border-white/5 !transform-none"
+                : "fixed bottom-6 right-6 w-full max-w-[850px] h-[600px] border-2 border-black/5 dark:border-white/5 rounded-lg shadow-2xl"
+            )}
+          >
           <input type="file" ref={fileInputRef} className="hidden" multiple onChange={handleFileChange} />
           <input type="file" ref={imageInputRef} className="hidden" accept="image/*" multiple onChange={handleFileChange} />
           {/* Top Header / Actions */}
@@ -666,10 +718,10 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
                             });
                             toggleDropdown('from');
                           }}
-                          className={`px-4 py-2 text-[13px] cursor-pointer flex items-center ${fromAccount.email === acc.email ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 font-semibold' : 'hover:bg-gray-50 dark:hover:bg-white/5 text-gray-700 dark:text-gray-200'}`}
+                          className={`px-4 py-2 text-[13px] cursor-pointer flex items-center ${fromAccount?.email === acc.email ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 font-semibold' : 'hover:bg-gray-50 dark:hover:bg-white/5 text-gray-700 dark:text-gray-200'}`}
                         >
                           <span className="w-20 shrink-0 truncate">{acc.displayName || acc.email.split('@')[0]}</span>
-                          <span className={`px-2 py-0.5 rounded text-[12px] ${fromAccount.email === acc.email ? 'bg-blue-100/50 dark:bg-blue-800/30' : 'bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400'}`}>{acc.email}</span>
+                          <span className={`px-2 py-0.5 rounded text-[12px] ${fromAccount?.email === acc.email ? 'bg-blue-100/50 dark:bg-blue-800/30' : 'bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400'}`}>{acc.email}</span>
                         </div>
                       ))
                     )}
@@ -678,10 +730,14 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
               </div>
               <div className="flex-1 flex items-center">
                 <div className="w-px h-3.5 bg-black/5 dark:bg-white/5 mr-2"></div>
-                <div className="flex items-center gap-2 cursor-pointer" onClick={() => toggleDropdown('from')}>
-                  <span className="text-[13px] font-semibold text-gray-700 dark:text-white">{fromAccount.name}</span>
-                  <span className="font-medium bg-gray-100 dark:bg-white/10 px-2 py-0.5 rounded text-gray-500 dark:text-white text-[12px]">{fromAccount.email}</span>
-                </div>
+                {fromAccount ? (
+                  <div className="flex items-center gap-2 cursor-pointer" onClick={() => toggleDropdown('from')}>
+                    <span className="text-[13px] font-semibold text-gray-700 dark:text-white">{fromAccount.name}</span>
+                    <span className="font-medium bg-gray-100 dark:bg-white/10 px-2 py-0.5 rounded text-gray-500 dark:text-white text-[12px]">{fromAccount.email}</span>
+                  </div>
+                ) : (
+                  <div className="text-[13px] text-gray-500">Loading...</div>
+                )}
               </div>
             </div>
 
@@ -720,7 +776,7 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
                 </div>
                 <div className="flex-1 flex items-center">
                   <div className="w-px h-3.5 bg-black/5 dark:bg-white/5 mr-2"></div>
-                  <input type="text" className="flex-1 outline-none bg-transparent text-[13px]" />
+                  <input type="text" className="flex-1 outline-none bg-transparent text-[13px]" value={ccInput} onChange={(e) => setCcInput(e.target.value)} />
                 </div>
               </div>
 
@@ -738,7 +794,7 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
                 </div>
                 <div className="flex-1 flex items-center">
                   <div className="w-px h-3.5 bg-black/5 dark:bg-white/5 mr-2"></div>
-                  <input type="text" className="flex-1 outline-none bg-transparent text-[13px]" />
+                  <input type="text" className="flex-1 outline-none bg-transparent text-[13px]" value={bccInput} onChange={(e) => setBccInput(e.target.value)} />
                 </div>
               </div>
             </div>
@@ -1005,5 +1061,22 @@ export function ComposeModal({ isOpen, onClose, action = "new", initialData }: {
         onSelect={(file) => setAttachments(prev => prev.length < 10 ? [...prev, file] : prev)}
       />
     </AnimatePresence>
+
+    {/* Success Toast */}
+    <AnimatePresence>
+      {showToast && (
+        <motion.div
+          key="success-toast"
+          initial={{ opacity: 0, y: 20, scale: 0.9 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 20, scale: 0.9 }}
+          className="fixed bottom-6 right-6 z-[200] bg-blue-700 text-white px-6 py-3 rounded-lg shadow-xl flex items-center gap-3"
+        >
+          <Check size={20} className="flex-shrink-0" />
+          <span className="font-medium text-[14px]">Email sent successfully</span>
+        </motion.div>
+      )}
+    </AnimatePresence>
+    </>
   );
 }

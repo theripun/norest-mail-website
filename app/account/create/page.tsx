@@ -299,7 +299,7 @@ export default function CreateAccount() {
       {/* 1. Full Page Spinner */}
       {isPageLoading && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30 backdrop-blur-sm transition-all duration-500">
-          <div className="bg-transparent p-5 rounded-[20px] shadow-2xl flex items-center justify-center border border-gray-100">
+          <div className="bg-transparent p-5 rounded-[20px] shadow-2xl flex items-center justify-center">
             <IosSpinner className="w-9 h-9 text-white" />
           </div>
         </div>

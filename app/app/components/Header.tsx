@@ -1,6 +1,6 @@
 "use client";
 
-import { Search, Filter, Settings, Moon, Sun, ChevronDown, X, User, CreditCard, Plus, LogOut } from "lucide-react";
+import { Search, Filter, Settings, Moon, Sun, ChevronDown, X, User, CreditCard, Plus, LogOut, RefreshCw } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useState, useEffect, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getUserProfile } from "@/lib/auth_api";
 import { getAccessToken, clearTokens } from "@/lib/token_manager";
+import { triggerMailboxSync } from "@/lib/mail_api";
 
 export interface ProfileData {
   id: string;
@@ -81,6 +82,8 @@ export function Header() {
   const [modalView, setModalView] = useState<'subscription' | 'billing'>('subscription');
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [subData, setSubData] = useState<SubscriptionData | null>(null);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<string | null>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -213,6 +216,38 @@ export function Header() {
     router.push('/account/sign-in');
   };
 
+  const handleSync = async () => {
+    setIsSyncing(true);
+    setSyncStatus('Syncing...');
+    
+    try {
+      const accessToken = getAccessToken();
+      if (!accessToken) {
+        setSyncStatus('No token available');
+        return;
+      }
+
+      const result = await triggerMailboxSync(accessToken);
+      if (result.success) {
+        setSyncStatus('Synced successfully');
+        // Trigger a page reload to refresh messages
+        setTimeout(() => {
+          window.location.reload();
+        }, 1000);
+      } else {
+        setSyncStatus('Sync failed');
+      }
+    } catch (error) {
+      console.error('Sync error:', error);
+      setSyncStatus('Sync error');
+    } finally {
+      setTimeout(() => {
+        setIsSyncing(false);
+        setSyncStatus(null);
+      }, 2000);
+    }
+  };
+
   return (
     <>
       <header className="h-[80px] border-b-2 border-border-divider flex items-center justify-between px-6 bg-bg-main shrink-0 z-20 relative transition-colors">
@@ -262,6 +297,37 @@ export function Header() {
               <Settings size={18} />
             </motion.div>
           </Link>
+
+          {/* Sync Button */}
+          <div className="relative">
+            <button
+              onClick={handleSync}
+              disabled={isSyncing}
+              className="cursor-pointer w-9 h-9 flex items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-[#1A1A1A] text-text-secondary hover:text-text-primary transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              title="Sync mailbox"
+            >
+              <motion.div
+                animate={isSyncing ? { rotate: 360 } : {}}
+                transition={{ duration: 1, repeat: isSyncing ? Infinity : 0, ease: "linear" }}
+              >
+                <RefreshCw size={18} />
+              </motion.div>
+            </button>
+            
+            {/* Sync Status Tooltip */}
+            <AnimatePresence>
+              {syncStatus && (
+                <motion.div
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 4 }}
+                  className="absolute top-full right-0 mt-1 px-2 py-1 bg-black text-white text-[11px] rounded whitespace-nowrap"
+                >
+                  {syncStatus}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
 
           {/* Divider */}
           <div className="w-[1px] h-6 bg-border-divider mx-1" />

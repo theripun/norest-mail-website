@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FaEye, FaEyeSlash } from "react-icons/fa";
 import { login } from "@/lib/auth_api";
-import { saveTokens, setupTokenRefresh } from "@/lib/token_manager";
+import { saveTokens, setupTokenRefresh, clearTokenRefresh } from "@/lib/token_manager";
 
 const IosSpinner = ({ className = "w-5 h-5" }) => (
   <svg className={`animate-spin ${className}`} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -52,6 +52,9 @@ export default function SignIn() {
       });
 
       if (response.success && response.data) {
+        // Clear any existing token refresh interval first
+        clearTokenRefresh();
+        
         // Save tokens
         saveTokens(
           response.data.accessToken,
@@ -97,7 +100,7 @@ export default function SignIn() {
     <>
       {isPageLoading && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30 backdrop-blur-sm transition-all duration-500">
-          <div className="bg-transparent p-5 rounded-[20px] shadow-2xl flex items-center justify-center border border-gray-100">
+          <div className="bg-transparent p-5 rounded-[20px] shadow-2xl flex items-center justify-center">
             <IosSpinner className="w-9 h-9 text-white" />
           </div>
         </div>

@@ -1,9 +1,8 @@
 "use client";
 
 import React, { createContext, useContext, useState, useMemo, useEffect } from 'react';
-import { FOLDERS, CATEGORIES, MOCK_EMAILS, MOCK_SCHEDULED, MOCK_ARCHIVE, MOCK_NEWSLETTERS, MOCK_NOTIFICATIONS } from '../data/mockData';
 import { fetchFolders, Folder as ApiFolder } from '@/lib/mail_api';
-import { getAccessToken } from '@/lib/token_manager';
+import { setupTokenRefresh, clearTokenRefresh } from '@/lib/token_manager';
 
 export interface MailFolder {
   id: string;
@@ -110,25 +109,6 @@ const convertApiFolderToMailFolder = (apiFolder: ApiFolder): MailFolder => {
   };
 };
 
-// Convert mock folder data to MailFolder format (fallback)
-const mockFolders: MailFolder[] = FOLDERS.map((folder, index) => ({
-  id: `folder-${index}`,
-  key: folder.name.toLowerCase(),
-  name: folder.name,
-  icon: folder.icon,
-  category: 'system' as const,
-  order: index,
-  unreadCount: folder.count || 0,
-  totalCount: folder.count || 0,
-  color: null,
-  parentId: null,
-  children: [],
-  canRename: false,
-  canDelete: false,
-  canMove: false,
-  canCreateChildren: false,
-}));
-
 // Convert mock email data to Message format
 const convertEmailToMessage = (email: any): Message => ({
   id: email.id,
@@ -149,32 +129,19 @@ const convertEmailToMessage = (email: any): Message => ({
   preview: email.snippet,
 });
 
-const mockLabels: Label[] = CATEGORIES.map((cat, index) => ({
-  id: `label-${index}`,
-  name: cat.name,
-  color: '#3b82f6',
-  count: 0,
-}));
+const mockLabels: Label[] = [];
 
 export function MailProvider({ children }: { children: React.ReactNode }) {
   const [folders, setFolders] = useState<MailFolder[]>([]);
   const [labels, setLabels] = useState<Label[]>(mockLabels);
-  const [newsletters, setNewsletters] = useState<Message[]>(MOCK_NEWSLETTERS.map(convertEmailToMessage));
-  const [notifications, setNotifications] = useState<Message[]>(MOCK_NOTIFICATIONS.map(convertEmailToMessage));
+  const [newsletters, setNewsletters] = useState<Message[]>([]);
+  const [notifications, setNotifications] = useState<Message[]>([]);
   const [subscriptions, setSubscriptions] = useState<Message[]>([]);
-  const [scheduled, setScheduled] = useState<Message[]>(MOCK_SCHEDULED.map(convertEmailToMessage));
+  const [scheduled, setScheduled] = useState<Message[]>([]);
 
   const refreshFolders = async () => {
     try {
-      const accessToken = getAccessToken();
-      if (!accessToken) {
-        console.log('No access token available, setting empty folders');
-        setFolders([]);
-        setLabels(mockLabels);
-        return;
-      }
-
-      const response = await fetchFolders(accessToken);
+      const response = await fetchFolders();
       if (response.success && response.data) {
         const convertedFolders = response.data.map((folder) => 
           convertApiFolderToMailFolder(folder)
@@ -196,16 +163,24 @@ export function MailProvider({ children }: { children: React.ReactNode }) {
   };
 
   const refreshVirtualFolders = async () => {
-    // Mock implementation - no API calls
-    setNewsletters(MOCK_NEWSLETTERS.map(convertEmailToMessage));
-    setNotifications(MOCK_NOTIFICATIONS.map(convertEmailToMessage));
+    // No mock data - all data comes from API
+    setNewsletters([]);
+    setNotifications([]);
     setSubscriptions([]);
-    setScheduled(MOCK_SCHEDULED.map(convertEmailToMessage));
+    setScheduled([]);
   };
 
   useEffect(() => {
+    // Setup token refresh on mount
+    setupTokenRefresh();
+    
     refreshFolders();
     refreshVirtualFolders();
+    
+    // Cleanup token refresh on unmount
+    return () => {
+      clearTokenRefresh();
+    };
   }, []);
 
   const unreadInboxCount = useMemo(() => {

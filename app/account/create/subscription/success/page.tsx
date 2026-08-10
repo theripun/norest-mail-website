@@ -65,7 +65,7 @@ function SuccessPageContent() {
       } catch (err: any) {
         console.error(err);
         setError(err.message || "An error occurred during account provisioning.");
-        setStatus("");
+        setStatus("Error occurred");
       }
     };
 
@@ -76,15 +76,15 @@ function SuccessPageContent() {
     <div className="flex min-h-screen w-full bg-black text-white items-center justify-center font-sans">
       <div className="flex flex-col items-center max-w-md text-center p-6">
         {!error ? (
-          <>
+          <div key="loading-state">
             <div className="bg-white/10 p-5 rounded-[20px] mb-6 flex items-center justify-center">
               <IosSpinner className="w-8 h-8 text-white" />
             </div>
             <h1 className="text-2xl font-bold mb-3">{status}</h1>
             <p className="text-gray-400 text-sm">Please do not close this window while we configure your workspace.</p>
-          </>
+          </div>
         ) : (
-          <>
+          <div key="error-state">
             <div className="bg-red-500/20 p-5 rounded-full mb-6 flex items-center justify-center border border-red-500/30">
               <svg className="w-10 h-10 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -98,7 +98,7 @@ function SuccessPageContent() {
             >
               Return to start
             </button>
-          </>
+          </div>
         )}
       </div>
     </div>

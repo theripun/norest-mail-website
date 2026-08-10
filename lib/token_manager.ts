@@ -1,6 +1,6 @@
 import { refreshToken } from './auth_api';
 
-const TOKEN_REFRESH_THRESHOLD = 5 * 60 * 1000; // 5 minutes in milliseconds
+const TOKEN_REFRESH_THRESHOLD = 10 * 60 * 1000; // 10 minutes in milliseconds
 const STORAGE_KEY_ACCESS_TOKEN = 'accessToken';
 const STORAGE_KEY_REFRESH_TOKEN = 'refreshToken';
 const STORAGE_KEY_TOKEN_EXPIRES_AT = 'tokenExpiresAt';
@@ -14,10 +14,32 @@ export interface TokenData {
 export function saveTokens(accessToken: string, refreshToken: string, expiresIn: number): void {
   const expiresAt = Date.now() + (expiresIn * 1000);
   
+  console.log('saveTokens called with:', {
+    accessToken: accessToken ? 'exists' : 'null',
+    refreshToken: refreshToken ? 'exists' : 'null',
+    expiresIn,
+    expiresAt: new Date(expiresAt).toISOString()
+  });
+  
   if (typeof window !== "undefined") {
     localStorage.setItem(STORAGE_KEY_ACCESS_TOKEN, accessToken);
     localStorage.setItem(STORAGE_KEY_REFRESH_TOKEN, refreshToken);
     localStorage.setItem(STORAGE_KEY_TOKEN_EXPIRES_AT, expiresAt.toString());
+    
+    console.log('Tokens saved to localStorage:', {
+      accessToken: localStorage.getItem(STORAGE_KEY_ACCESS_TOKEN) ? 'saved' : 'failed',
+      refreshToken: localStorage.getItem(STORAGE_KEY_REFRESH_TOKEN) ? 'saved' : 'failed',
+      expiresAt: localStorage.getItem(STORAGE_KEY_TOKEN_EXPIRES_AT)
+    });
+    
+    // Also set cookies for middleware access
+    const accessDate = new Date(Date.now() + (expiresIn * 1000));
+    const refreshDate = new Date(Date.now() + (expiresIn * 2 * 1000));
+    
+    document.cookie = `accessToken=${accessToken}; path=/; expires=${accessDate.toUTCString()}; SameSite=Lax`;
+    document.cookie = `refreshToken=${refreshToken}; path=/; expires=${refreshDate.toUTCString()}; SameSite=Lax`;
+    
+    console.log('Cookies set:', document.cookie);
   }
 }
 
@@ -44,6 +66,10 @@ export function clearTokens(): void {
     localStorage.removeItem(STORAGE_KEY_ACCESS_TOKEN);
     localStorage.removeItem(STORAGE_KEY_REFRESH_TOKEN);
     localStorage.removeItem(STORAGE_KEY_TOKEN_EXPIRES_AT);
+    
+    // Clear cookies
+    document.cookie = 'accessToken=; path=/; max-age=0; SameSite=Lax';
+    document.cookie = 'refreshToken=; path=/; max-age=0; SameSite=Lax';
   }
 }
 
@@ -71,27 +97,66 @@ export async function refreshAccessToken(): Promise<boolean> {
       return true;
     }
     
+    // If refresh token is invalid, clear tokens and redirect to login
+    console.error('Refresh token response indicates failure:', response.error);
+    clearTokens();
+    if (typeof window !== "undefined") {
+      window.location.href = '/account/sign-in';
+    }
     return false;
-  } catch (error) {
+  } catch (error: any) {
     console.error('Failed to refresh token:', error);
+    // Check if the error is specifically about invalid refresh token
+    if (error.message && error.message.includes('Invalid or expired refresh token')) {
+      console.log('Invalid refresh token detected, clearing tokens and redirecting');
+      clearTokens();
+      if (typeof window !== "undefined") {
+        window.location.href = '/account/sign-in';
+      }
+    }
     return false;
   }
 }
 
+let refreshInterval: NodeJS.Timeout | null = null;
+
 export function setupTokenRefresh(): void {
+  // Clear any existing interval to prevent duplicates
+  if (refreshInterval) {
+    clearInterval(refreshInterval);
+  }
+  
   // Check every minute if token needs refresh
-  setInterval(async () => {
+  refreshInterval = setInterval(async () => {
     if (isTokenExpiringSoon()) {
       const success = await refreshAccessToken();
       if (!success) {
         console.warn('Failed to refresh token, user may need to re-login');
         clearTokens();
+        // Redirect to login page if refresh fails
+        if (typeof window !== "undefined") {
+          window.location.href = '/account/sign-in';
+        }
       }
     }
   }, 60 * 1000); // Check every minute
 }
 
+export function clearTokenRefresh(): void {
+  if (refreshInterval) {
+    clearInterval(refreshInterval);
+    refreshInterval = null;
+  }
+}
+
+// Initialize token refresh on module load (if tokens exist)
+if (typeof window !== "undefined" && getTokens()) {
+  setupTokenRefresh();
+}
+
 export function getAccessToken(): string | null {
-  const tokens = getTokens();
-  return tokens?.accessToken || null;
+  if (typeof window === "undefined") return null;
+  
+  const accessToken = localStorage.getItem(STORAGE_KEY_ACCESS_TOKEN);
+  return accessToken;
 }
